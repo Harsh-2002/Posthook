@@ -1,5 +1,7 @@
 # Posthook
 
+**Deployment retired on 2026-10-08 at the owner’s request.** The Worker/API, signing token, Worker secrets, private R2 bucket and its contents, Cron trigger, and application DNS were removed. The live URLs and remote CLI installation below are historical and unavailable. Source code and GitHub repositories remain intact; deployment requires fresh authorization and infrastructure.
+
 Temporary files for humans and AI agents. **[posthook.dev](https://posthook.dev)** · [API & CLI guide](https://posthook.dev/guide) · [OpenAPI](https://posthook.dev/api/openapi.json)
 
 Anonymous uploads, safe previews, direct downloads, and image annotations. Any nonempty file up to **10 MiB / 10,485,760 bytes**. Lifetimes: **15m, 1h (default), 6h, 1d, 3d, 7d**. No account, API key, CAPTCHA, or application rate limiting.

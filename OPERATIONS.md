@@ -1,5 +1,7 @@
 # Operations
 
+**Retired on 2026-10-08.** All Posthook deployment resources listed below were deleted at the owner’s request. See `docs/retirement.json` for the verified removal record. Domain registration, mail/verification DNS, unrelated services, source code, and GitHub repositories were preserved. The configuration below documents the retired system; do not reprovision it without a new request.
+
 ## Production resources
 
 - Worker `posthook`, custom domain `posthook.dev`, Workers Free.

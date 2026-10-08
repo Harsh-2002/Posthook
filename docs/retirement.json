@@ -1,0 +1,26 @@
+{
+  "retiredAt": "2026-10-08T18:07:14.509352+00:00",
+  "deleted": {
+    "worker": "posthook",
+    "bucket": "posthook",
+    "bucketObjects": 2,
+    "accountOwnedSigningToken": "posthook-private-read",
+    "workerSecrets": 4,
+    "customDomain": "posthook.dev",
+    "cron": "*/5 * * * *"
+  },
+  "verification": {
+    "workerAbsent": true,
+    "bucketAbsent": true,
+    "posthookTokensAbsent": true,
+    "deploymentDNSAbsent": true,
+    "otherWorkersUnchanged": true,
+    "otherBucketsUnchanged": true,
+    "otherTokensPreserved": true,
+    "mailAndVerificationDNSUnchanged": true
+  },
+  "automaticBuildTriggers": 0,
+  "publicAPIObservedStatus": 530,
+  "repositoriesAndSourcePreserved": true,
+  "localPreviewStopped": true
+}
