@@ -115,13 +115,28 @@ export function classify(
   const ascii = (at: number, n: number) =>
     String.fromCharCode(...head.subarray(at, at + n));
   const active =
-    /^(html?|svg|svgz|xhtml|exe|dll|com|msi|wasm|swf|jar|app)$/.test(ext);
+    /^(html?|svg|svgz|xhtml|exe|dll|com|msi|wasm|swf|jar|app|bat|cmd|ps1|psm1|vbs|vbe|scr|hta|lnk)$/.test(
+      ext,
+    );
   if (active)
     return {
       contentType: "application/octet-stream",
       previewKind: "binary",
       inline: false,
     };
+  // Source extensions stay attachments even if bytes resemble a media signature.
+  if (code.test(ext) || name.toLowerCase() === "dockerfile") {
+    let previewKind: PreviewKind = "binary";
+    try {
+      new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true });
+      if (!head.includes(0)) previewKind = "code";
+    } catch {}
+    return {
+      contentType: "application/octet-stream",
+      previewKind,
+      inline: false,
+    };
+  }
   let type = "",
     kind: PreviewKind = "binary";
   if (match([137, 80, 78, 71, 13, 10, 26, 10])) {

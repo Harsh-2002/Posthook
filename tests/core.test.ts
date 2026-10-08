@@ -114,6 +114,12 @@ test("safe MIME classification, filenames and disposition", () => {
     assert.equal(s.inline, false);
     assert.equal(s.contentType, "application/octet-stream");
   }
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  for (const name of ["active.js", "active.bat", "active.ps1"]) {
+    const safety = classify(name, png);
+    assert.equal(safety.inline, false);
+    assert.equal(safety.contentType, "application/octet-stream");
+  }
   assert.equal(classify("a.txt", text).previewKind, "text");
   assert.equal(classify("a.ts", text).previewKind, "code");
   assert.equal(

@@ -33,6 +33,12 @@ export function FileIcon({
 export function localKind(file: File): PreviewKind {
   const ext = file.name.split(".").pop()?.toLowerCase() || "";
   if (/^(svg|svgz|html?|xhtml|exe|dll|wasm)$/.test(ext)) return "binary";
+  if (
+    file.type === "image/svg+xml" ||
+    file.type === "text/html" ||
+    file.type === "application/xhtml+xml"
+  )
+    return "binary";
   if (file.type.startsWith("image/")) return "image";
   if (file.type.startsWith("audio/")) return "audio";
   if (file.type.startsWith("video/")) return "video";
