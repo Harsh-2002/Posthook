@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-08T16:54:37Z",
+  "generatedAt": "2026-10-08T17:37:52Z",
   "title": "Design System: Posthook",
   "extensions": {
     "colorMeta": {
@@ -201,7 +201,7 @@
       },
       "primary-dark": {
         "role": "primary",
-        "displayName": "Light Ink Action for Dark Mode",
+        "displayName": "Dark-mode Ink Action",
         "canonical": "#ededed",
         "tonalRamp": [
           "oklch(15% 0.000 89.9)",
@@ -275,7 +275,7 @@
         ]
       },
       "error": {
-        "role": "tertiary",
+        "role": "error",
         "displayName": "Error Red",
         "canonical": "#b91c1c",
         "tonalRamp": [
@@ -290,8 +290,8 @@
         ]
       },
       "error-dark": {
-        "role": "tertiary",
-        "displayName": "Error Red for Dark Mode",
+        "role": "error",
+        "displayName": "Dark-mode Error",
         "canonical": "#ff9c9c",
         "tonalRamp": [
           "oklch(15% 0.119 20.0)",
@@ -305,63 +305,33 @@
         ]
       },
       "error-surface": {
-        "role": "tertiary",
-        "displayName": "Translucent Error Surface",
+        "role": "error",
+        "displayName": "Light Error Surface",
         "canonical": "#b91c1c0d",
         "tonalRamp": [
-          "oklch(15% 0.190 27.5 / 0.051)",
-          "oklch(25% 0.190 27.5 / 0.051)",
-          "oklch(35% 0.190 27.5 / 0.051)",
-          "oklch(45% 0.190 27.5 / 0.051)",
-          "oklch(55% 0.190 27.5 / 0.051)",
-          "oklch(65% 0.190 27.5 / 0.051)",
-          "oklch(80% 0.190 27.5 / 0.051)",
-          "oklch(95% 0.190 27.5 / 0.051)"
+          "oklch(15% 0.190 27.5)",
+          "oklch(25% 0.190 27.5)",
+          "oklch(35% 0.190 27.5)",
+          "oklch(45% 0.190 27.5)",
+          "oklch(55% 0.190 27.5)",
+          "oklch(65% 0.190 27.5)",
+          "oklch(80% 0.190 27.5)",
+          "oklch(95% 0.190 27.5)"
         ]
       },
       "error-surface-dark": {
-        "role": "tertiary",
-        "displayName": "Translucent Error Surface for Dark Mode",
+        "role": "error",
+        "displayName": "Dark Error Surface",
         "canonical": "#ff7f7f12",
         "tonalRamp": [
-          "oklch(15% 0.156 21.6 / 0.071)",
-          "oklch(25% 0.156 21.6 / 0.071)",
-          "oklch(35% 0.156 21.6 / 0.071)",
-          "oklch(45% 0.156 21.6 / 0.071)",
-          "oklch(55% 0.156 21.6 / 0.071)",
-          "oklch(65% 0.156 21.6 / 0.071)",
-          "oklch(80% 0.156 21.6 / 0.071)",
-          "oklch(95% 0.156 21.6 / 0.071)"
-        ]
-      },
-      "success": {
-        "role": "tertiary",
-        "displayName": "Success Green",
-        "canonical": "#168357",
-        "tonalRamp": [
-          "oklch(15% 0.116 160.0)",
-          "oklch(25% 0.116 160.0)",
-          "oklch(35% 0.116 160.0)",
-          "oklch(45% 0.116 160.0)",
-          "oklch(55% 0.116 160.0)",
-          "oklch(65% 0.116 160.0)",
-          "oklch(80% 0.116 160.0)",
-          "oklch(95% 0.116 160.0)"
-        ]
-      },
-      "success-dark": {
-        "role": "tertiary",
-        "displayName": "Success Green for Dark Mode",
-        "canonical": "#5fc697",
-        "tonalRamp": [
-          "oklch(15% 0.119 161.8)",
-          "oklch(25% 0.119 161.8)",
-          "oklch(35% 0.119 161.8)",
-          "oklch(45% 0.119 161.8)",
-          "oklch(55% 0.119 161.8)",
-          "oklch(65% 0.119 161.8)",
-          "oklch(80% 0.119 161.8)",
-          "oklch(95% 0.119 161.8)"
+          "oklch(15% 0.156 21.6)",
+          "oklch(25% 0.156 21.6)",
+          "oklch(35% 0.156 21.6)",
+          "oklch(45% 0.156 21.6)",
+          "oklch(55% 0.156 21.6)",
+          "oklch(65% 0.156 21.6)",
+          "oklch(80% 0.156 21.6)",
+          "oklch(95% 0.156 21.6)"
         ]
       },
       "video-background": {
@@ -369,21 +339,21 @@
         "displayName": "Video Canvas",
         "canonical": "#08090a",
         "tonalRamp": [
-          "oklch(15% 0.003 246.3)",
-          "oklch(25% 0.003 246.3)",
-          "oklch(35% 0.003 246.3)",
-          "oklch(45% 0.003 246.3)",
-          "oklch(55% 0.003 246.3)",
-          "oklch(65% 0.003 246.3)",
-          "oklch(80% 0.003 246.3)",
-          "oklch(95% 0.003 246.3)"
+          "oklch(15% 0.000 246.3)",
+          "oklch(25% 0.000 246.3)",
+          "oklch(35% 0.000 246.3)",
+          "oklch(45% 0.000 246.3)",
+          "oklch(55% 0.000 246.3)",
+          "oklch(65% 0.000 246.3)",
+          "oklch(80% 0.000 246.3)",
+          "oklch(95% 0.000 246.3)"
         ]
       }
     },
     "typographyMeta": {
       "headline": {
         "displayName": "Headline",
-        "purpose": "Compact titles for the upload panel and image editor."
+        "purpose": "Compact workspace and editor titles."
       },
       "body": {
         "displayName": "Body",
@@ -391,7 +361,7 @@
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Control labels and compact headings."
+        "purpose": "Control labels and compact metadata."
       },
       "button": {
         "displayName": "Button",
@@ -399,31 +369,35 @@
       },
       "mono": {
         "displayName": "Monospace",
-        "purpose": "Text previews, code examples, and share URLs."
+        "purpose": "Text previews and share URLs."
+      },
+      "url": {
+        "displayName": "Share URL",
+        "purpose": "Monospaced single preview links."
       }
     },
     "shadows": [
       {
         "name": "outline-control",
         "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
-        "purpose": "Faint resting edge on outlined buttons."
+        "purpose": "Faint edge on outlined controls."
       },
       {
-        "name": "annotation-dialog",
-        "value": "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
-        "purpose": "Separates the image editor from the page."
+        "name": "preview-action",
+        "value": "0 4px 12px #0000001a",
+        "purpose": "Keeps Edit image legible above media."
       }
     ],
     "motion": [
       {
-        "name": "dropzone-state",
+        "name": "drop-stage",
         "value": "background 0.2s, border-color 0.2s",
-        "purpose": "Quiet feedback while a file is dragged over the drop target."
+        "purpose": "Quiet feedback for drag-over and drop-stage changes."
       },
       {
         "name": "control-state",
         "value": "all 150ms cubic-bezier(0.4, 0, 0.2, 1)",
-        "purpose": "Default button state transition."
+        "purpose": "Short button and selector state changes; removed for reduced-motion preferences."
       }
     ],
     "breakpoints": [
@@ -443,125 +417,110 @@
   },
   "components": [
     {
-      "name": "Upload Action",
+      "name": "Primary Button",
       "kind": "button",
-      "refersTo": "upload-submit",
-      "description": "Full-width action that creates the temporary share link.",
-      "html": "<button class=\"ds-upload-action\" type=\"button\"><span>Create share link</span><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></button>",
-      "css": ".ds-upload-action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--primary); color: var(--primary-foreground); font: 500 14px/1.4286 \"Plus Jakarta Sans Variable\", sans-serif; cursor: pointer; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-upload-action svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .ds-upload-action:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); } .ds-upload-action:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; } .ds-upload-action:disabled { background: var(--secondary); color: var(--muted); border: 1px solid var(--border); }"
+      "refersTo": "button-primary",
+      "description": "The main action for sharing a selected file.",
+      "html": "<button class=\"ds-button-primary\">Share file</button>",
+      "css": ".ds-button-primary { background: var(--primary); color: var(--primary-foreground); border: 1px solid transparent; border-radius: 8px; padding: 8px 16px; min-height: 36px; font: 500 14px/1.43 \"Plus Jakarta Sans Variable\", sans-serif; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-button-primary:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); } .ds-button-primary:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; } .ds-button-primary:active { transform: translateY(1px); } .ds-button-primary:disabled { background: var(--secondary); color: var(--muted); border-color: var(--border); cursor: not-allowed; }"
     },
     {
-      "name": "Outline Picker Button",
+      "name": "Outline Button",
       "kind": "button",
       "refersTo": "button-outline",
-      "description": "Quiet secondary action for choosing or pasting a file.",
-      "html": "<button class=\"ds-outline-button\" type=\"button\">Paste</button>",
-      "css": ".ds-outline-button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); font: 500 13px/1.4286 \"Plus Jakarta Sans Variable\", sans-serif; cursor: pointer; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-outline-button:hover { background: var(--secondary); } .ds-outline-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }"
-    },
-    {
-      "name": "Ghost Icon Button",
-      "kind": "button",
-      "refersTo": "button-ghost",
-      "description": "Compact transparent action used to remove a selected file.",
-      "html": "<button class=\"ds-ghost-icon\" type=\"button\" aria-label=\"Remove selected file\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"m18 6-12 12M6 6l12 12\"/></svg></button>",
-      "css": ".ds-ghost-icon { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); cursor: pointer; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-ghost-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; } .ds-ghost-icon:hover { background: var(--secondary); } .ds-ghost-icon:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }"
+      "description": "A quiet secondary action for choosing files or copying a URL.",
+      "html": "<button class=\"ds-button-outline\">Choose file</button>",
+      "css": ".ds-button-outline { background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); padding: 8px 16px; min-height: 36px; font: 500 14px/1.43 \"Plus Jakarta Sans Variable\", sans-serif; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-button-outline:hover { background: var(--secondary); } .ds-button-outline:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; } .ds-button-outline:active { transform: translateY(1px); }"
     },
     {
       "name": "Expiration Selector",
       "kind": "input",
-      "refersTo": "lifetime-select",
-      "description": "Native lifetime choices with a custom chevron and clear label.",
-      "html": "<label class=\"ds-expiration-label\" for=\"ds-expiration\">Expire after</label><div class=\"ds-expiration\"><select id=\"ds-expiration\"><option>1 hour · default</option><option>15 minutes</option><option>6 hours</option><option>1 day</option><option>3 days</option><option>7 days</option></select><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"m6 9 6 6 6-6\"/></svg></div>",
-      "css": ".ds-expiration-label { display: block; margin-bottom: 10px; color: var(--foreground); font: 600 13px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-expiration { position: relative; } .ds-expiration select { width: 100%; height: 44px; appearance: none; padding: 10px 36px 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--foreground); font: 400 14px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-expiration svg { position: absolute; top: 50%; right: 12px; width: 16px; height: 16px; transform: translateY(-50%); fill: none; stroke: var(--muted); stroke-width: 1.8; pointer-events: none; } .ds-expiration select:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }"
+      "refersTo": "expiration-selector",
+      "description": "Sets the temporary link lifetime before the file is shared.",
+      "html": "<button class=\"ds-expiration\" aria-label=\"Expire after\">1 hour</button>",
+      "css": ".ds-expiration { display: inline-flex; align-items: center; min-width: 142px; height: 40px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--foreground); font: 400 14px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-expiration:hover { background: var(--secondary); } .ds-expiration:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; } .ds-expiration:disabled { color: var(--muted); cursor: not-allowed; } @media (max-width: 700px) { .ds-expiration { height: 44px; } }"
     },
     {
-      "name": "Appearance Selector",
-      "kind": "custom",
-      "refersTo": "appearance-selector",
-      "description": "Three compact icon controls for light, system, and dark appearance.",
-      "html": "<div class=\"ds-appearance\" aria-label=\"Color theme\"><button type=\"button\" aria-label=\"Light theme\" aria-pressed=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42\"/></svg></button><button type=\"button\" aria-label=\"System theme\" aria-pressed=\"true\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M8 22h8m-4-4v4\"/></svg></button><button type=\"button\" aria-label=\"Dark theme\" aria-pressed=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z\"/></svg></button></div>",
-      "css": ".ds-appearance { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; } .ds-appearance button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; } .ds-appearance button[aria-pressed=\"true\"] { background: var(--secondary); color: var(--foreground); } .ds-appearance svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .ds-appearance button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }"
-    },
-    {
-      "name": "Upload Panel",
+      "name": "Single Workspace",
       "kind": "card",
-      "refersTo": "upload-panel",
-      "description": "The single bordered panel that holds file selection, expiration, and upload.",
-    "html": "<section class=\"ds-upload-panel\"><div class=\"ds-panel-heading\"><h2>Share a file</h2><span>10 MiB max</span></div><p>Public uploads. Anyone with your link can access the file.</p></section>",
-    "css": ".ds-upload-panel { min-width: 0; overflow: hidden; padding: 28px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--foreground); } .ds-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 22px; } .ds-panel-heading h2 { margin: 0; font: 600 22px/1.3 \"Plus Jakarta Sans Variable\", sans-serif; letter-spacing: -0.025em; } .ds-panel-heading span { color: var(--muted); font: 500 11px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-upload-panel p { margin: 0; color: var(--muted); font: 400 11px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } @media (max-width: 700px) { .ds-upload-panel { padding: 20px; } }"
+      "refersTo": "studio-shell",
+      "description": "One bounded surface for file selection, preview, and sharing.",
+      "html": "<section class=\"ds-studio\"><h2>Share a file</h2><div class=\"ds-stage\">Drop your file here</div></section>",
+      "css": ".ds-studio { width: 100%; max-width: 680px; padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--foreground); } .ds-studio h2 { margin: 0 0 16px; font: 600 20px/1.3 \"Plus Jakarta Sans Variable\", sans-serif; letter-spacing: -0.025em; } .ds-stage { display: grid; place-items: center; min-height: 240px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); background: var(--background); } .ds-stage:hover { border-color: var(--primary); } .ds-stage:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; } @media (max-width: 700px) { .ds-studio { padding: 16px; } .ds-stage { min-height: 200px; } }"
     },
     {
-      "name": "File Drop Target",
+      "name": "Bounded Preview Stage",
       "kind": "custom",
-      "refersTo": "file-dropzone",
-      "description": "Centered drop, click, and paste affordance before a file is selected.",
-      "html": "<div class=\"ds-dropzone\"><button class=\"ds-dropzone-target\" type=\"button\" aria-label=\"Click to choose a file\"></button><svg class=\"ds-upload-mark\" aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12\"/></svg><h3>Drop your file here</h3><p>Click to upload or paste from your clipboard.</p><div class=\"ds-picker-actions\"><button class=\"ds-choose\" type=\"button\">Choose file</button><button class=\"ds-paste\" type=\"button\">Paste</button></div><span class=\"ds-paste-hint\">or press <kbd>⌘ / Ctrl</kbd> + <kbd>V</kbd></span></div>",
-    "css": ".ds-dropzone { position: relative; display: flex; min-height: 260px; flex-direction: column; align-items: center; justify-content: center; padding: 24px 15px; border: 1px dashed var(--border); border-radius: 10px; background: var(--background); text-align: center; transition: background 0.2s, border-color 0.2s; } .ds-dropzone-target { position: absolute; inset: 0; z-index: 1; border: 0; border-radius: inherit; background: transparent; cursor: pointer; } .ds-dropzone-target:hover { background: color-mix(in srgb, var(--foreground) 2%, transparent); } .ds-dropzone-target:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; } .ds-upload-mark, .ds-dropzone h3, .ds-dropzone p, .ds-picker-actions, .ds-paste-hint { position: relative; z-index: 2; } .ds-upload-mark { width: 28px; height: 28px; margin-bottom: 18px; fill: none; stroke: var(--foreground); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; } .ds-dropzone h3 { margin: 0 0 5px; color: var(--foreground); font: 600 18px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; letter-spacing: -0.02em; } .ds-dropzone p { margin: 0 0 20px; color: var(--muted); font: 400 13px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-picker-actions { display: flex; gap: 8px; } .ds-picker-actions button { height: 40px; padding: 8px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font: 500 13px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; cursor: pointer; } .ds-picker-actions .ds-choose { border: 0; background: var(--primary); color: var(--primary-foreground); } .ds-picker-actions .ds-choose:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); } .ds-picker-actions .ds-paste:hover { background: var(--secondary); } .ds-picker-actions button:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; } .ds-paste-hint { margin-top: 14px; color: var(--muted); font: 400 10px/1.5 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-paste-hint kbd { padding: 1px 4px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); color: var(--foreground); font: 400 10px/1.5 \"Plus Jakarta Sans Variable\", sans-serif; } @media (max-width: 700px) { .ds-dropzone { min-height: 240px; } .ds-picker-actions button { height: 44px; } }"
+      "refersTo": "preview-stage",
+      "description": "Contains media within the current workspace while keeping long text scrollable.",
+      "html": "<div class=\"ds-preview\" data-shared=\"false\" tabindex=\"0\"><img src=\"preview.png\" alt=\"Selected image preview\"></div>",
+      "css": ".ds-preview { height: clamp(240px, calc(100dvh - 310px), 380px); overflow: hidden; border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--preview-bg); } .ds-preview img, .ds-preview video { display: block; width: 100%; height: 100%; object-fit: contain; } .ds-preview:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; } .ds-preview pre { max-height: 100%; overflow: auto; font: 400 11px/1.8 ui-monospace, SFMono-Regular, Consolas, monospace; } @media (max-width: 700px) { .ds-preview { height: clamp(200px, calc(100dvh - 340px), 360px); } .ds-preview[data-shared=\"true\"] { height: clamp(160px, calc(100dvh - 380px), 300px); } }"
     },
     {
-      "name": "Live Share Status",
-      "kind": "chip",
-      "refersTo": "live-status",
-      "description": "Green text and a small dot identify a created link while retaining a text label.",
-      "html": "<span class=\"ds-live-status\"><span aria-hidden=\"true\"></span>Live share</span>",
-      "css": ".ds-live-status { display: inline-flex; align-items: center; gap: 6px; color: #168357; font: 600 13px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-live-status > span { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }"
+      "name": "Session Selector",
+      "kind": "input",
+      "refersTo": "session-selector",
+      "description": "Reopens an earlier share retained in the current tab.",
+      "html": "<button class=\"ds-session\" aria-label=\"Shares this session\">report.png <span>2 shares this session</span></button>",
+      "css": ".ds-session { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); text-align: left; font: 600 11px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-session:hover { color: var(--foreground); } .ds-session:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; } .ds-session span { margin-left: auto; white-space: nowrap; } .ds-session:disabled { opacity: 0.6; cursor: not-allowed; }"
     },
-  {
-    "name": "Share Preview Surface",
-    "kind": "card",
-    "refersTo": "file-preview",
-    "description": "Neutral preview canvas around selected or shared media.",
-    "html": "<div class=\"ds-share-preview\"><div class=\"ds-image-preview\" role=\"img\" aria-label=\"Image preview\"></div></div>",
-    "css": ".ds-share-preview { overflow: hidden; border: 1px solid var(--border); border-radius: 12px; } .ds-image-preview { display: flex; min-height: 300px; align-items: center; justify-content: center; padding: 20px; background: var(--preview-bg); }"
-  },
     {
-      "name": "Image Annotation Dialog",
+      "name": "Share URL Field",
+      "kind": "input",
+      "refersTo": "share-link-field",
+      "description": "Presents one preview URL with a direct copy action.",
+      "html": "<div class=\"ds-share-link\"><input aria-label=\"Share link\" readonly value=\"https://posthook.example/p/abc\"><button>Copy link</button></div>",
+      "css": ".ds-share-link { display: flex; gap: 8px; min-width: 0; } .ds-share-link input { min-width: 0; flex: 1; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); font: 400 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; } .ds-share-link button { min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font: 500 12px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; white-space: nowrap; } .ds-share-link button:hover { background: var(--secondary); } .ds-share-link button:focus-visible, .ds-share-link input:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; } @media (max-width: 700px) { .ds-share-link input, .ds-share-link button { height: 44px; } .ds-share-link input { font-size: 16px; } }"
+    },
+    {
+      "name": "Image Annotation Editor",
       "kind": "custom",
       "refersTo": "annotation-dialog",
-      "description": "Focused image editing surface with neutral controls and a preview canvas.",
-      "html": "<div class=\"ds-annotation-scrim\"></div><section class=\"ds-annotation-dialog\" role=\"dialog\" aria-label=\"Edit image\"><h2>Edit image</h2><p>Add a little context before sharing. Edits stay in your browser until you upload.</p><div class=\"ds-annotation-tools\"><button class=\"ds-tool-selected\" type=\"button\" aria-label=\"Pen\">P</button><button type=\"button\" aria-label=\"Highlighter\">H</button><button type=\"button\" aria-label=\"Arrow\">↗</button><button type=\"button\" aria-label=\"Rectangle\">□</button><label>Color <input type=\"color\" value=\"#2563eb\" aria-label=\"Annotation color\"></label></div><div class=\"ds-annotation-stage\">Image canvas</div></section>",
-      "css": ".ds-annotation-scrim { position: fixed; inset: 0; background: rgb(0 0 0 / 0.5); } .ds-annotation-dialog { position: relative; width: calc(100% - 32px); max-width: 960px; max-height: calc(100dvh - 32px); overflow: auto; margin: 16px auto; padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--foreground); box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); } .ds-annotation-dialog h2 { margin: 0 0 8px; font: 600 22px/1.3 \"Plus Jakarta Sans Variable\", sans-serif; letter-spacing: -0.025em; } .ds-annotation-dialog p { margin: 0 0 16px; color: var(--muted); font: 400 12px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-annotation-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; } .ds-annotation-tools button { width: 38px; height: 38px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--foreground); font: 500 12px/1 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-annotation-tools .ds-tool-selected { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); } .ds-annotation-tools label { display: flex; align-items: center; gap: 7px; margin: 0 8px; font: 400 10px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-annotation-tools input[type=color] { width: 29px; height: 29px; padding: 1px; border: 0; background: transparent; } .ds-annotation-stage { display: flex; min-height: 140px; justify-content: center; margin-top: 14px; padding: 12px; border-radius: 8px; background: var(--preview-bg); color: var(--muted); font: 400 11px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-annotation-tools button:focus-visible, .ds-annotation-tools input:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; } @media (max-width: 700px) { .ds-annotation-dialog { padding: 18px; } .ds-annotation-tools button { width: 42px; height: 42px; } .ds-annotation-stage { padding: 0; } }"
+      "description": "Desktop dialog and mobile full-screen editor with labeled tools and export controls.",
+      "html": "<section class=\"ds-editor\" aria-label=\"Edit image\"><h2>Edit image</h2><div class=\"ds-tools\" role=\"toolbar\" aria-label=\"Annotation tools\"><button aria-pressed=\"true\">Pen</button><button>Highlighter</button><button>Arrow</button><button>Rectangle</button><button>Undo</button><button>Redo</button><button>Clear annotations</button></div><div class=\"ds-settings\"><label>Color <input type=\"color\" value=\"#ef4444\"></label><label>Width <input type=\"range\" min=\"2\" max=\"14\" value=\"4\"></label></div><div class=\"ds-canvas\" role=\"img\" aria-label=\"Image canvas\"></div><details><summary>Export settings</summary><label>Format <select><option>PNG · lossless</option><option>JPEG · smaller file</option></select></label></details><footer><button>Cancel</button><button class=\"ds-save\" data-disabled=\"false\">Save changes</button></footer></section>",
+      "css": ".ds-editor { display: flex; flex-direction: column; gap: 16px; width: calc(100% - 32px); max-width: 960px; max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--foreground); } .ds-editor h2 { margin: 0; font: 600 22px/1.3 \"Plus Jakarta Sans Variable\", sans-serif; letter-spacing: -0.025em; } .ds-tools { display: flex; flex-wrap: wrap; gap: 6px; } .ds-tools button, .ds-editor footer button { min-height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font: 500 12px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-tools button:hover, .ds-editor footer button:hover { background: var(--secondary); } .ds-tools button:focus-visible, .ds-editor button:focus-visible, .ds-editor summary:focus-visible, .ds-editor input:focus-visible, .ds-editor select:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; } .ds-settings { display: flex; align-items: center; gap: 20px; } .ds-settings label, .ds-editor details { color: var(--muted); font: 400 11px/1.5 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-settings input[type=color] { width: 29px; height: 29px; border: 0; background: transparent; vertical-align: middle; } .ds-settings input[type=range] { accent-color: var(--primary); vertical-align: middle; } .ds-canvas { display: grid; place-items: center; min-height: 180px; flex: 1; border-radius: 8px; background: var(--preview-bg); } .ds-editor details summary { width: fit-content; cursor: pointer; } .ds-editor details label { display: inline-flex; gap: 8px; padding: 12px 12px 0 0; } .ds-editor select { border: 1px solid var(--border); border-radius: 6px; padding: 7px; background: var(--surface); color: var(--foreground); } .ds-editor footer { display: flex; justify-content: flex-end; gap: 10px; } .ds-editor footer .ds-save { border-color: transparent; background: var(--primary); color: var(--primary-foreground); } .ds-editor footer .ds-save[data-disabled=\"true\"] { opacity: 1; background: var(--secondary); color: var(--muted); border-color: var(--border); cursor: not-allowed; } .ds-editor footer .ds-save[data-disabled=\"false\"] { opacity: 1; background: var(--primary); color: var(--primary-foreground); } .ds-editor footer .ds-save[data-disabled=\"false\"]:hover { opacity: 0.9; } @media (max-width: 700px) { .ds-editor { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); border: 0; border-radius: 0; gap: 12px; } .ds-editor .ds-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); } .ds-tools button, .ds-editor footer button { min-height: 44px; } .ds-settings { justify-content: space-between; } .ds-canvas { min-height: 140px; } .ds-editor footer { width: 100%; } .ds-editor footer button { flex: 1; } }"
     }
   ],
   "narrative": {
     "northStar": "The Focused Handoff",
-    "overview": "Posthook puts one useful action at the center of the page: choose a file, set when its link expires, and create the handoff. The visual language is Vercel-inspired and monochrome, using quiet surfaces, fine borders, and compact Plus Jakarta Sans typography to keep attention on the file and its destination.\n\nThe root upload view has no header or footer. It starts with one centered upload panel; selecting a file reveals its preview below that panel. Light, dark, and system appearances share the same grayscale roles. Colored feedback is reserved for errors and success, while annotation colors belong to marks drawn onto an image.",
+    "overview": "Posthook keeps the next action clear: choose a file, inspect or annotate it, then share one preview URL. A single bounded workspace changes with the task instead of adding a second result panel. The session selector keeps completed links available in the current tab while each file is reviewed and shared on its own.\n\nThe interface keeps its Vercel-inspired monochrome character: quiet surfaces, fine borders, restrained corners, and compact Plus Jakarta Sans typography. Light or dark appearance follows the browser automatically. Image annotation color belongs to the exported marks; product controls remain grayscale, with red reserved for errors.",
     "keyCharacteristics": [
-      "One focused upload task with preview revealed after file selection.",
-      "Monochrome surfaces and controls in light and dark appearances.",
-      "Border-led grouping and restrained corner rounding.",
-      "File annotations are made locally before the edited still image is uploaded."
+      "One workspace moves from file selection to preview/editing to one share URL.",
+      "A compact in-memory session selector preserves earlier completed links; new files can queue while an upload finishes.",
+      "Monochrome surfaces adapt automatically to the browser's light or dark preference.",
+      "The preview is bounded, and image edits are flattened locally before upload."
     ],
     "rules": [
       {
         "name": "The Monochrome Control Rule",
-        "body": "Keep product surfaces and controls grayscale. Use red and green only for state feedback; image marks may use the color selected in the editor because they become part of the exported image.",
+        "body": "Keep product surfaces and controls grayscale. Use the editor's selected color only for marks that become part of the exported image.",
         "section": "colors"
       },
       {
-        "name": "The Single Task Rule",
-        "body": "Keep the initial upload view to file selection, expiration, appearance, and the upload action. Reveal file preview and image editing only after a file is selected.",
+        "name": "The Single Workspace Rule",
+        "body": "Keep selection, preview/editing, and the current share inside one bounded workspace. The in-memory session selector is the only place to revisit earlier links.",
         "section": "layout"
       },
       {
         "name": "The Border-First Rule",
-        "body": "Use borders and tonal contrast for ordinary grouping; reserve stronger elevation for the annotation dialog.",
+        "body": "Use borders and tonal contrast for ordinary grouping; reserve shadows for controls that sit over another surface.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "Do keep the root upload route to one centered panel and reveal the file preview after selection.",
-      "Do preserve light, dark, and system modes through paired neutral tokens.",
-      "Do keep click, drag-and-drop, and clipboard paste available for file selection.",
-      "Do keep expiration visible beside the appearance controls and retain the one-hour default.",
-      "Do retain keyboard focus visibility, reduced-motion support, and mobile touch sizing.",
-      "Do preserve private deletion controls and read-only public share pages in their existing result and recipient surfaces."
+      "Do keep file selection, preview/editing, and the current URL in one bounded workspace.",
+      "Do preserve the monochrome palette and let the browser preference switch its light/dark roles automatically.",
+      "Do keep click, drag-and-drop, paste, queued selection, and the in-memory session selector available.",
+      "Do show one preview URL and copy action for each completed share.",
+      "Do keep media contained, text previews scrollable, and mobile editor controls labeled and touch-sized.",
+      "Do retain visible keyboard focus and reduced-motion support."
     ],
     "donts": [
-      "Don't add a persistent header or footer, marketing hero, description field, or empty preview column to the root upload view.",
-      "Don't add blue as a general-purpose interface accent.",
-      "Don't use color alone to communicate errors, success, or the selected annotation tool.",
-      "Don't replace the border-led surfaces with heavy shadows."
+      "Don't split a file's preview and share result into stacked cards or add a live-share badge.",
+      "Don't add a manual theme switch, split workspace, persistent header, or footer to the root flow.",
+      "Don't show multiple URLs as competing primary share targets.",
+      "Don't use a general interface accent color or heavy shadows to replace the border-led neutral system.",
+      "Don't crop images or let long text expand the workspace beyond its bounded preview stage."
     ]
   }
 }

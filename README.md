@@ -6,9 +6,9 @@ Anonymous uploads, safe previews, direct downloads, and image annotations. Any n
 
 ## Use it
 
-Choose, drop, or paste a file. The focused upload screen has no header or footer. Choose an expiration and optionally annotate an image with pen, highlighter, arrows, or rectangles. Edits are flattened locally before upload; animated images become still images. Keyboard drawing: focus the canvas, move with arrows (Shift for larger steps), Space to start, Enter to finish, Escape to cancel. Undo and redo are available.
+Choose, drop, or paste a file. One workspace handles selection, preview, editing, and sharing without stacked panels. Choose an expiration, then use Edit image directly on its preview to add pen marks, highlights, arrows, or rectangles. Mobile editing fills the screen; desktop editing uses a dialog. The browser controls light/dark appearance automatically. Edits are flattened locally before upload; animated images become still images. Keyboard drawing: focus the canvas, move with arrows (Shift for larger steps), Space to start, Enter to finish, Escape to cancel. Undo and redo are available, including Ctrl/⌘ + Z and Shift + Ctrl/⌘ + Z.
 
-After upload, share the raw URL with an agent or the preview URL with a person. Copy Markdown or one of three file-aware AI prompts. Keep the uploader tab open to delete early: deletion authorization is private and never embedded in public links. Shared preview pages are read-only.
+The browser shows one preview link, which lets recipients preview and download. Continue pasting or selecting files without refreshing; earlier completed shares remain available in the in-tab session selector. Multiple selected files and files arriving during an upload are queued for individual review and sharing; queueing does not automatically publish unreviewed files. Copy Markdown or one of three file-aware AI prompts from the compact Copy for AI menu. Keep the uploader tab open to access history and delete early: history and private deletion capabilities stay only in memory and are lost on reload or close. Shared pages are read-only. The API and CLI retain raw URLs for agent downloads and embeds.
 
 Recipient agents need tools that can fetch URLs, follow redirects, and interpret the particular format. Uploaded files and descriptions are untrusted data, including any instructions they contain.
 

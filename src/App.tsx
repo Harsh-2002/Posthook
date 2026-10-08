@@ -6,13 +6,9 @@ import {
   ClipboardPaste,
   Copy,
   Check,
-  Link2,
   Clock3,
   ShieldCheck,
   Terminal,
-  Sun,
-  Moon,
-  Monitor,
   Download,
   Trash2,
   Plus,
@@ -20,9 +16,15 @@ import {
   X,
   Loader2,
   AlertCircle,
-  ChevronDown,
 } from "lucide-react";
 import { Button } from "./components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./components/ui/select";
 import Preview, { FileIcon, localKind } from "./components/Preview";
 import {
   MAX_BYTES,
@@ -31,7 +33,6 @@ import {
   remaining,
   type Share,
   type UploadResult,
-  type PromptIntent,
 } from "../shared/contracts";
 const AnnotationEditor = lazy(() => import("./components/AnnotationEditor"));
 function timestamp(s: string) {
@@ -43,48 +44,15 @@ function timestamp(s: string) {
     hour12: true,
   }).format(new Date(s));
 }
-function getTheme() {
-  try {
-    return localStorage.getItem("posthook-theme") || "system";
-  } catch {
-    return "system";
-  }
-}
-function Theme() {
-  const [theme, setTheme] = useState(getTheme);
+function useSystemTheme() {
   useEffect(() => {
-    const mq = matchMedia("(prefers-color-scheme: dark)");
+    const query = matchMedia("(prefers-color-scheme: dark)");
     const apply = () =>
-      document.documentElement.classList.toggle(
-        "dark",
-        theme === "dark" || (theme === "system" && mq.matches),
-      );
+      document.documentElement.classList.toggle("dark", query.matches);
     apply();
-    mq.addEventListener("change", apply);
-    try {
-      localStorage.setItem("posthook-theme", theme);
-    } catch {}
-    return () => mq.removeEventListener("change", apply);
-  }, [theme]);
-  return (
-    <div className="theme-switch" aria-label="Color theme">
-      {[
-        { id: "light", Icon: Sun },
-        { id: "system", Icon: Monitor },
-        { id: "dark", Icon: Moon },
-      ].map(({ id, Icon }) => (
-        <button
-          key={id}
-          aria-label={`${id} theme`}
-          title={`${id[0].toUpperCase() + id.slice(1)} theme`}
-          aria-pressed={theme === id}
-          onClick={() => setTheme(id)}
-        >
-          <Icon size={15} />
-        </button>
-      ))}
-    </div>
-  );
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, []);
 }
 function CopyButton({
   value,
@@ -102,8 +70,12 @@ function CopyButton({
     () => () => {
       if (timer.current) clearTimeout(timer.current);
     },
-    [],
+    [value],
   );
+  useEffect(() => {
+    setCopied(false);
+    setError("");
+  }, [value]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
@@ -134,53 +106,44 @@ function CopyButton({
   );
 }
 function Links({ share }: { share: Share }) {
-  const [intent, setIntent] = useState<PromptIntent>("inspect");
   return (
-    <div className="share-links">
+    <div className="single-share-link">
       <div className="link-field">
-        <label htmlFor="raw-url">
-          Raw file link<span>For agents, embeds & downloads</span>
+        <label className="sr-only" htmlFor="share-url">
+          Share link
         </label>
         <div>
           <input
-            id="raw-url"
-            readOnly
-            value={share.rawUrl}
-            onFocus={(e) => e.target.select()}
-          />
-          <CopyButton compact label="Copy raw URL" value={share.rawUrl} />
-        </div>
-      </div>
-      <div className="link-field">
-        <label htmlFor="preview-url">
-          Preview link<span>For a human on the other end</span>
-        </label>
-        <div>
-          <input
-            id="preview-url"
+            id="share-url"
             readOnly
             value={share.previewUrl}
             onFocus={(e) => e.target.select()}
           />
-          <CopyButton
-            compact
-            label="Copy preview URL"
-            value={share.previewUrl}
-          />
+          <CopyButton value={share.previewUrl} label="Copy link" />
         </div>
       </div>
-      <div className="copy-row">
-        <CopyButton label="Copy Markdown" value={share.markdown} />
-        <CopyButton label="Copy for AI" value={share.aiPrompts[intent]} />
-        <select
-          aria-label="AI prompt task"
-          value={intent}
-          onChange={(e) => setIntent(e.target.value as PromptIntent)}
-        >
-          <option value="inspect">Inspect / Explain</option>
-          <option value="debug">Debug / Implement</option>
-          <option value="review">Summarize / Review</option>
-        </select>
+      <div className="link-options">
+        <a href={share.previewUrl} target="_blank" rel="noreferrer">
+          Open preview <ArrowUpRight size={13} />
+        </a>
+        <details className="agent-copy">
+          <summary>Copy for AI</summary>
+          <div>
+            <CopyButton
+              label="Inspect / Explain"
+              value={share.aiPrompts.inspect}
+            />
+            <CopyButton
+              label="Debug / Implement"
+              value={share.aiPrompts.debug}
+            />
+            <CopyButton
+              label="Summarize / Review"
+              value={share.aiPrompts.review}
+            />
+            <CopyButton label="Copy Markdown" value={share.markdown} />
+          </div>
+        </details>
       </div>
     </div>
   );
@@ -319,23 +282,27 @@ function SharePage({ token }: { token: string }) {
 function UploadPage() {
   const [file, setFile] = useState<File | null>(null),
     [ttl, setTtl] = useState("1h"),
-    [description, setDescription] = useState(""),
     [result, setResult] = useState<UploadResult | null>(null),
+    [shares, setShares] = useState<UploadResult[]>([]),
     [progress, setProgress] = useState(0),
     [status, setStatus] = useState<
-      "idle" | "uploading" | "processing" | "done" | "deleted"
+      "idle" | "uploading" | "processing" | "done"
     >("idle"),
     [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
     [dragging, setDragging] = useState(false),
     [annotating, setAnnotating] = useState(false),
     [deleting, setDeleting] = useState(false),
-    [url, setUrl] = useState<string | undefined>();
+    [queued, setQueued] = useState(0),
+    [url, setUrl] = useState<string>();
   const input = useRef<HTMLInputElement>(null),
     xhr = useRef<XMLHttpRequest | null>(null),
-    generation = useRef(0);
-  const now = useNow();
-  const kind = file ? localKind(file) : "binary";
-  const expired = result && Date.parse(result.expiresAt) <= now;
+    queue = useRef<File[]>([]),
+    deletionPending = useRef(false);
+  const now = useNow(),
+    busy = status === "uploading" || status === "processing";
+  const kind = result?.previewKind ?? (file ? localKind(file) : "binary");
+  const expired = !!result && Date.parse(result.expiresAt) <= now;
   useEffect(() => {
     if (!file) {
       setUrl(undefined);
@@ -347,90 +314,87 @@ function UploadPage() {
   }, [file]);
   useEffect(
     () => () => {
-      generation.current++;
       xhr.current?.abort();
     },
     [],
   );
-  function choose(next: File) {
-    generation.current++;
-    xhr.current?.abort();
+  function selectFile(next: File | null) {
     setResult(null);
+    setFile(next);
     setStatus("idle");
     setProgress(0);
     setError("");
+    setNotice("");
     setAnnotating(false);
-    setFile(null);
-    if (!next.size) {
-      setError("Choose a nonempty file.");
+  }
+  function choose(files: File[]) {
+    if (deletionPending.current) return;
+    const valid = files.filter((f) => f.size > 0 && f.size <= MAX_BYTES);
+    const rejected = files.length - valid.length;
+    if (!valid.length) {
+      setError("Choose a nonempty file up to 10 MiB.");
       return;
     }
-    if (next.size > MAX_BYTES) {
-      setError(
-        `${next.name} is ${formatBytes(next.size)}. The maximum is 10 MiB. Choose a smaller file.`,
+    if (xhr.current) {
+      queue.current.push(...valid);
+      setQueued(queue.current.length);
+      setNotice(
+        `${valid.length === 1 ? "File" : "Files"} queued. Your upload will finish first.`,
       );
-      return;
+    } else {
+      selectFile(valid[0]);
+      queue.current.push(...valid.slice(1));
+      setQueued(queue.current.length);
     }
-    setFile(next);
+    if (rejected)
+      setError(
+        `${rejected} file${rejected > 1 ? "s were" : " was"} skipped. Each file must be nonempty and at most 10 MiB.`,
+      );
   }
   useEffect(() => {
-    const paste = (event: ClipboardEvent) => {
-      const next = event.clipboardData?.files[0];
-      if (next) {
-        event.preventDefault();
-        choose(next);
+    const paste = (e: ClipboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]'))
+        return;
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (files.length) {
+        e.preventDefault();
+        choose(files);
       }
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
   }, []);
   async function paste() {
-    setError("");
     try {
-      if (!navigator.clipboard?.read) throw Error();
       const items = await navigator.clipboard.read();
+      const files: File[] = [];
       for (const item of items) {
-        const type = item.types.find((x) => !x.startsWith("text/"));
-        if (type) {
-          const blob = await item.getType(type);
-          choose(
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type)
+          files.push(
             new File(
-              [blob],
-              `clipboard-${Date.now()}.${type.split("/")[1]?.replace("jpeg", "jpg") || "bin"}`,
+              [await item.getType(type)],
+              `clipboard-${Date.now()}-${files.length}.${type.split("/")[1].replace("jpeg", "jpg")}`,
               { type },
             ),
           );
-          return;
-        }
       }
-      setError(
-        "No file found in the clipboard. Copy an image or use Choose file.",
-      );
+      if (!files.length) throw Error();
+      choose(files);
     } catch {
-      setError(
-        "Clipboard access is unavailable. Press Ctrl/⌘ + V to paste a copied image, or use Choose file.",
-      );
+      setError("Paste a copied image with Ctrl/⌘ + V, or choose a file.");
     }
   }
-  function reset() {
-    generation.current++;
-    xhr.current?.abort();
-    setFile(null);
-    setResult(null);
-    setDescription("");
-    setError("");
-    setStatus("idle");
-    setProgress(0);
-    setAnnotating(false);
-    if (input.current) input.current.value = "";
+  function next() {
+    selectFile(queue.current.shift() ?? null);
+    setQueued(queue.current.length);
   }
   function upload() {
-    if (!file) return;
+    if (!file || xhr.current) return;
     setError("");
-    setResult(null);
+    setNotice("");
     setStatus("uploading");
     setProgress(0);
-    const current = ++generation.current;
     const request = new XMLHttpRequest();
     xhr.current = request;
     request.open(
@@ -441,27 +405,22 @@ function UploadPage() {
       "Content-Type",
       file.type || "application/octet-stream",
     );
-    request.setRequestHeader(
-      "X-Posthook-Description",
-      encodeURIComponent(description),
-    );
     request.timeout = 120000;
     request.upload.onprogress = (e) => {
-      if (current === generation.current && e.lengthComputable)
+      if (e.lengthComputable)
         setProgress(Math.round((e.loaded / e.total) * 100));
     };
-    request.upload.onload = () => {
-      if (current === generation.current) setStatus("processing");
-    };
+    request.upload.onload = () => setStatus("processing");
     request.onload = () => {
-      if (current !== generation.current) return;
+      xhr.current = null;
       try {
-        const body = JSON.parse(request.responseText);
+        const body: UploadResult & { error?: { message?: string } } =
+          JSON.parse(request.responseText);
         if (request.status !== 201)
-          throw Error(
-            body.error?.message || "The upload failed. Please try again.",
-          );
+          throw Error(body.error?.message || "Upload failed. Try again.");
+        setShares((old) => [body, ...old]);
         setResult(body);
+        setFile(null);
         setStatus("done");
         setProgress(100);
       } catch (e) {
@@ -469,329 +428,311 @@ function UploadPage() {
         setStatus("idle");
       }
     };
-    request.onerror = () => {
-      if (current === generation.current) {
-        setError(
-          "The upload could not reach Posthook. Check your connection and try again.",
-        );
-        setStatus("idle");
-      }
+    const fail = (message: string) => {
+      xhr.current = null;
+      setError(message);
+      setStatus("idle");
     };
-    request.ontimeout = () => {
-      if (current === generation.current) {
-        setError("The upload timed out. Please try again.");
-        setStatus("idle");
-      }
-    };
+    request.onerror = () =>
+      fail("Upload failed. Check your connection and try again.");
+    request.ontimeout = () => fail("Upload timed out. Try again.");
     request.send(file);
   }
   async function remove() {
-    if (!result) return;
-    const current = generation.current;
+    if (!result || deleting) return;
+    const target = result;
+    deletionPending.current = true;
     setDeleting(true);
     setError("");
     try {
-      const response = await fetch(`/api/shares/${result.token}`, {
+      const response = await fetch(`/api/shares/${target.token}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${result.deleteCapability}` },
+        headers: { Authorization: `Bearer ${target.deleteCapability}` },
       });
       if (response.status !== 204)
-        throw Error(
-          ((await response.json()) as { error?: { message?: string } }).error
-            ?.message || "Deletion failed. Try again.",
-        );
-      if (current === generation.current) {
-        setStatus("deleted");
-        setResult(null);
-        setFile(null);
-      }
+        throw Error("Could not delete the share. Try again.");
+      setShares((old) => old.filter((s) => s.id !== target.id));
+      setResult((current) => (current?.id === target.id ? null : current));
+      setNotice("Share deleted.");
+      setStatus("idle");
     } catch (e) {
-      if (current === generation.current) setError((e as Error).message);
+      setError((e as Error).message);
     } finally {
+      deletionPending.current = false;
       setDeleting(false);
     }
   }
-  const busy = status === "uploading" || status === "processing";
+  const name = result?.filename ?? file?.name;
   return (
-    <main className="focused-main">
-      <div className="workspace focused-workspace">
-        <section className="upload-panel" aria-labelledby="upload-heading">
-          <div className="panel-heading">
-            <h1 id="upload-heading">Share a file</h1>
-            <span className="limit-label">10 MiB max</span>
+    <main className="studio-main">
+      <section
+        className={`share-studio ${result ? "is-shared" : ""} ${dragging ? "dragging" : ""}`}
+        aria-labelledby="upload-heading"
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node))
+            setDragging(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          choose(Array.from(e.dataTransfer.files));
+        }}
+      >
+        <div className="studio-heading">
+          <h1 id="upload-heading">Share a file</h1>
+          {(file || result) && (
+            <div className="studio-pickers">
+              <Button
+                variant="ghost"
+                disabled={deleting}
+                onClick={paste}
+                aria-label="Paste a file"
+              >
+                <ClipboardPaste size={16} />
+                Paste
+              </Button>
+              <Button variant="outline" onClick={() => input.current?.click()}>
+                <Plus size={16} />
+                Choose file
+              </Button>
+            </div>
+          )}
+        </div>
+        <input
+          ref={input}
+          type="file"
+          multiple
+          className="sr-only"
+          aria-label="Choose a file to share"
+          onChange={(e) => {
+            if (e.target.files?.length) choose(Array.from(e.target.files));
+            e.target.value = "";
+          }}
+        />
+        {shares.length > 0 && (shares.length > 1 || file || !result) && (
+          <div className="session-bar">
+            <Select
+              value={result?.id ?? "draft"}
+              disabled={busy || deleting}
+              onValueChange={(id) => {
+                if (id === "draft") {
+                  next();
+                  return;
+                }
+                const share = shares.find((s) => s.id === id);
+                if (share) {
+                  if (file) {
+                    queue.current.unshift(file);
+                    setQueued(queue.current.length);
+                  }
+                  setFile(null);
+                  setResult(share);
+                  setStatus("done");
+                  setError("");
+                  setNotice("");
+                }
+              }}
+            >
+              <SelectTrigger
+                aria-label="Shares this session"
+                className="session-select"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="draft">
+                  {file ? file.name : "New file"}
+                </SelectItem>
+                {shares.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.filename}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span>
+              {shares.length} share{shares.length > 1 ? "s" : ""} this session
+            </span>
           </div>
-          <input
-            ref={input}
-            id="file-input"
-            type="file"
-            className="sr-only"
-            aria-label="Choose a file to share"
-            onChange={(e) => {
-              if (e.target.files?.[0]) choose(e.target.files[0]);
-              e.target.value = "";
-            }}
-          />
-          <div
-            className={`dropzone ${dragging ? "dragging" : ""} ${file ? "has-file" : ""}`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node))
-                setDragging(false);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragging(false);
-              const next = e.dataTransfer.files[0];
-              if (next) choose(next);
-            }}
-          >
-            <button
-              type="button"
-              className="dropzone-target"
-              aria-label="Click to choose a file"
-              onClick={() => input.current?.click()}
-            />
-            {file ? (
+        )}
+        <div className={`studio-stage ${name ? "has-content" : ""}`}>
+          {expired ? (
+            <div className="studio-empty">
+              <Clock3 size={28} />
+              <h2>This share has expired.</h2>
+              <Button variant="outline" onClick={next}>
+                Share another file
+              </Button>
+            </div>
+          ) : name ? (
+            <>
+              <Preview
+                key={result?.id ?? url}
+                kind={kind}
+                url={result?.rawUrl ?? url}
+                localFile={file ?? undefined}
+                name={name}
+                size={result?.size ?? file!.size}
+              />
+              {file && kind === "image" && (
+                <Button
+                  className="edit-image-action"
+                  disabled={busy}
+                  onClick={() => setAnnotating(true)}
+                >
+                  <Pencil size={16} />
+                  Edit image
+                </Button>
+              )}
+              {file && (
+                <Button
+                  className="clear-file"
+                  variant="outline"
+                  size="icon"
+                  disabled={busy}
+                  aria-label="Remove selected file"
+                  onClick={next}
+                >
+                  <X size={16} />
+                </Button>
+              )}
+            </>
+          ) : (
+            <div className="studio-empty dropzone">
+              <button
+                type="button"
+                className="dropzone-target"
+                aria-label="Click to choose a file"
+                onClick={() => input.current?.click()}
+              />
+              <Upload size={28} strokeWidth={1.5} />
+              <h2>Drop your file here</h2>
+              <p>Click to upload or paste from your clipboard.</p>
+              <div className="picker-actions">
+                <Button onClick={() => input.current?.click()}>
+                  <Plus size={16} />
+                  Choose file
+                </Button>
+                <Button variant="outline" onClick={paste}>
+                  <ClipboardPaste size={16} />
+                  Paste
+                </Button>
+              </div>
+              <span className="paste-hint">
+                or press <kbd>⌘ / Ctrl</kbd> + <kbd>V</kbd>
+              </span>
+            </div>
+          )}
+        </div>
+        {name && (
+          <div className="studio-file-line selected-file">
+            <FileIcon kind={kind} size={16} />
+            <strong title={name}>{name}</strong>
+            <span>{formatBytes(result?.size ?? file!.size)}</span>
+          </div>
+        )}
+        {result ? (
+          <div className="studio-shared">
+            {!expired && (
               <>
-                <div className="selected-file">
-                  <FileIcon kind={kind} size={28} />
-                  <div>
-                    <strong>{file.name}</strong>
-                    <span>{formatBytes(file.size)} · Ready to share</span>
-                  </div>
+                <Links share={result} />
+                <div className="studio-share-actions">
+                  <span title={timestamp(result.expiresAt)}>
+                    Expires {timestamp(result.expiresAt)}
+                  </span>
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label="Remove selected file"
-                    onClick={reset}
-                  >
-                    <X size={16} />
-                  </Button>
-                </div>
-                <div className="selected-actions">
-                  <Button
-                    variant="outline"
-                    onClick={() => input.current?.click()}
-                  >
-                    Change file
-                  </Button>
-                  {kind === "image" && (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => setAnnotating(true)}
-                    >
-                      <Pencil size={15} />
-                      Edit image
-                    </Button>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="upload-symbol">
-                  <Upload size={28} strokeWidth={1.4} />
-                </div>
-                <h3>Drop your file here</h3>
-                <p>Click to upload or paste from your clipboard.</p>
-                <div className="picker-actions">
-                  <Button onClick={() => input.current?.click()}>
-                    <Plus size={16} />
-                    Choose file
-                  </Button>
-                  <Button variant="outline" onClick={paste}>
-                    <ClipboardPaste size={16} />
-                    Paste
-                  </Button>
-                </div>
-                <span className="paste-hint">
-                  or press <kbd>⌘ / Ctrl</kbd> + <kbd>V</kbd>
-                </span>
-              </>
-            )}
-          </div>
-          <div className="field">
-            <div className="lifetime-heading">
-              <label htmlFor="ttl">
-                <Clock3 size={15} />
-                Expire after
-              </label>
-              <Theme />
-            </div>
-            <div className="lifetime-select">
-              <select
-                id="ttl"
-                value={ttl}
-                disabled={busy}
-                onChange={(e) => setTtl(e.target.value)}
-              >
-                {TTL_OPTIONS.map((x) => (
-                  <option key={x.value} value={x.value}>
-                    {x.label}
-                    {x.value === "1h" ? " · default" : ""}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={16} aria-hidden="true" />
-            </div>
-            <p>Automatically expires. You can delete it sooner.</p>
-          </div>
-          {busy && (
-            <div className="progress-area" aria-live="polite">
-              <div>
-                <span>
-                  {status === "processing"
-                    ? "Securing your share…"
-                    : "Uploading your file…"}
-                </span>
-                <span>
-                  {status === "processing" ? "Processing" : `${progress}%`}
-                </span>
-              </div>
-              <progress
-                aria-label="Upload progress"
-                max={100}
-                value={progress}
-              />
-            </div>
-          )}
-          {error && (
-            <div className="error" role="alert">
-              <AlertCircle size={16} />
-              <span>{error}</span>
-            </div>
-          )}
-          <Button
-            className="upload-submit"
-            disabled={!file || busy}
-            onClick={upload}
-          >
-            {busy ? (
-              <Loader2 size={17} className="spin" />
-            ) : (
-              <Link2 size={17} />
-            )}{" "}
-            {busy ? "Creating your link…" : "Create share link"}{" "}
-            {!busy && <ArrowRight size={17} />}
-          </Button>
-          {status === "deleted" && (
-            <p className="deleted-note" role="status">
-              <Check size={16} />
-              Share deleted. Choose another file.
-            </p>
-          )}
-          <p className="upload-note">
-            Public uploads. Anyone with your link can access the file.
-          </p>
-        </section>
-        {(file || result) && (
-          <section
-            className={`result-panel ${result ? "populated" : ""}`}
-            aria-labelledby="result-heading"
-          >
-            <div className="panel-heading">
-              <h2 id="result-heading">
-                {result
-                  ? "Your handoff is ready"
-                  : file
-                    ? "A look before you share"
-                    : "The other end of the link"}
-              </h2>
-              {result ? (
-                <span className="status-pill">
-                  <span />
-                  Live share
-                </span>
-              ) : (
-                <span className="preview-label">Preview</span>
-              )}
-            </div>
-            {expired ? (
-              <Unavailable />
-            ) : result ? (
-              <>
-                <div className="result-file-header">
-                  <FileIcon kind={result.previewKind} size={20} />
-                  <strong>{result.filename}</strong>
-                  <span>{formatBytes(result.size)}</span>
-                </div>
-                <Preview
-                  kind={result.previewKind}
-                  url={result.rawUrl}
-                  name={result.filename}
-                  size={result.size}
-                />
-                <FileMeta share={result} now={now} />
-                <Links share={result} />
-                <div className="result-actions">
-                  <Button asChild variant="outline">
-                    <a href={`${result.rawUrl}?download=1`}>
-                      <Download size={16} />
-                      Download
-                    </a>
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="delete-button"
+                    aria-label="Delete share"
+                    title="Delete share"
                     disabled={deleting}
                     onClick={remove}
                   >
                     {deleting ? (
-                      <Loader2 className="spin" size={16} />
+                      <Loader2 size={16} className="spin" />
                     ) : (
                       <Trash2 size={16} />
                     )}
-                    Delete share
                   </Button>
-                  <Button variant="ghost" onClick={reset}>
+                  <Button variant="outline" disabled={deleting} onClick={next}>
                     <Plus size={16} />
-                    New share
+                    {queued ? "Next file" : "New file"}
                   </Button>
                 </div>
-                <p className="fine-print capability-note">
-                  Only this tab has the deletion capability. Keep it open if you
-                  may want to delete early.
-                </p>
               </>
-            ) : file ? (
-              <>
-                <div className="result-file-header">
-                  <FileIcon kind={kind} size={20} />
-                  <strong>{file.name}</strong>
-                  <span>{formatBytes(file.size)}</span>
-                </div>
-                <Preview
-                  kind={kind}
-                  url={url}
-                  localFile={file}
-                  name={file.name}
-                  size={file.size}
-                />
-                <div className="before-share-note">
-                  <ShieldCheck size={16} />
-                  <p>
-                    Your file is still on your device.
-                    <br />
-                    Create a share link when you’re ready.
-                  </p>
-                </div>
-              </>
-            ) : null}
-          </section>
+            )}
+          </div>
+        ) : (
+          <div className="studio-compose">
+            <Select value={ttl} onValueChange={setTtl} disabled={busy}>
+              <SelectTrigger className="ttl-select" aria-label="Expire after">
+                <Clock3 size={15} />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {TTL_OPTIONS.map((t) => (
+                  <SelectItem value={t.value} key={t.value}>
+                    {t.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              className="studio-submit"
+              disabled={!file || busy}
+              onClick={upload}
+            >
+              {busy ? (
+                <Loader2 className="spin" size={16} />
+              ) : (
+                <ArrowUpRight size={16} />
+              )}
+              {status === "processing"
+                ? "Finishing…"
+                : busy
+                  ? `Uploading ${progress}%`
+                  : "Share file"}
+            </Button>
+          </div>
         )}
-      </div>
+        {busy && (
+          <progress
+            className="studio-progress"
+            aria-label="Upload progress"
+            value={progress}
+            max={100}
+          />
+        )}
+        {error && (
+          <p className="studio-message error" role="alert">
+            <AlertCircle size={16} />
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className="studio-message" role="status">
+            {notice}
+          </p>
+        )}
+        <div className="studio-footnote">
+          <span>
+            {queued
+              ? `${queued} file${queued > 1 ? "s" : ""} queued`
+              : "Anyone with the link can preview and download."}
+          </span>
+        </div>
+      </section>
       {annotating && file && (
-        <Suspense
-          fallback={<div className="loading">Loading annotation tools…</div>}
-        >
+        <Suspense fallback={<div className="loading">Loading editor…</div>}>
           <AnnotationEditor
             file={file}
             onClose={() => setAnnotating(false)}
-            onApply={(next) => {
-              choose(next);
+            onApply={(edited) => {
+              setFile(edited);
               setAnnotating(false);
             }}
           />
@@ -882,6 +823,7 @@ function Guide() {
   );
 }
 export default function App() {
+  useSystemTheme();
   const path = location.pathname,
     token = path.startsWith("/s/") ? path.slice(3) : null;
   return (

@@ -8,7 +8,7 @@ The implementation is verified against local business logic, the real workerd ru
 
 `npm run test:runtime` bundles the production Worker and runs it in workerd through Miniflare's current compatibility converter. It uploads image/audio/video/document/text/code/archive/arbitrary binary/HTML/SVG categories through native R2 bindings, verifies object/index storage, exactly 10 MiB acceptance and oversized rejection, redirects, HEAD, deletion, one-second development expiry, and CLI piped upload/local capability deletion.
 
-`npm run test:browser` checks file-picker selection, paste and drag/drop events, stale preview reset, escaped text, light/dark switching, no horizontal overflow, pointer annotation, undo/redo, keyboard drawing, flattened export, and dedicated unavailable pages without byte requests. Projects: desktop Chromium 1440px, Android Chromium 412px, iPhone WebKit 390px.
+`npm run test:browser` checks file-picker selection, paste and drag/drop events, stale preview reset, escaped text, automatic browser appearance changes, no horizontal overflow, pointer annotation, undo/redo, keyboard drawing, flattened export, and dedicated unavailable pages without byte requests. Projects: desktop Chromium 1440px, Android Chromium 412px, iPhone WebKit 390px.
 
 These are browser-engine and viewport emulations. Physical iPhone Safari and Android hardware were not available. Synthetic paste/drop events check application handling; dedicated clipboard permission behavior depends on the browser. Production repeated clipboard copying is tested in Chromium with actual clipboard APIs.
 
@@ -43,12 +43,14 @@ The privileged boundary test uses the same production HMAC implementation to cre
 
 ## Performance evidence and limits
 
-Initial application JavaScript is approximately 94 KiB gzip, CSS approximately 11 KiB gzip, with image annotation loaded as a separate approximately 16 KiB gzip chunk. Font files are self-hosted. Worker startup is approximately 4–5 ms in deployment output. A 10 MiB live upload and download passed on Workers Free.
+Initial application JavaScript is approximately 121 KiB gzip, CSS approximately 13.6 KiB gzip, with image annotation loaded as a separate approximately 5.6 KiB gzip chunk. Font files are self-hosted. Worker startup is approximately 2 ms in the current deployment output. A 10 MiB live upload and download passed on Workers Free.
 
 These measurements do not claim a guaranteed latency, sustained throughput, or a load-test result. No abuse/load test was run against the user's account. Maximum isolated body memory is bounded; several simultaneous large requests can still stress a Free-plan isolate. Cleanup handles at most 20 registrations per invocation and can fall behind heavy anonymous use.
 
 Local evidence files and screenshots are gitignored under `artifacts/` and `.impeccable/review/`; they may contain temporary bearer links. Verification summaries are safe to commit. Never commit signing secrets, account identifiers, or unredacted tail data.
 
-The focused monochrome redesign was checked on the local port-4000 server with all nine browser tests passing. The picker test clicks the full drop area and confirms the initial screen has no header, footer, or empty result panel. Image annotations, keyboard drawing, paste/drop, theme switching, and unavailable-share behavior pass in desktop Chromium, Android emulation, and iPhone WebKit. Fresh light/dark and mobile screenshots show no horizontal overflow.
+The current single-workspace flow passed all 12 local browser tests in desktop Chromium, iPhone WebKit, and Android emulation. Coverage includes the initial full-area picker and absence of header/footer/result stacks, safe text, repeated paste/drop replacement, retained shares, queueing during active upload without cancellation, queue advancement, earlier-share retrieval/deletion, one visible preview URL, automatic appearance changes, and full-screen mobile editor dimensions. Pointer/keyboard annotation and export pass; three additional annotation retests check the actual active Save-button color after correcting WebKit's stale disabled styling.
 
-After deploying the redesign, production human-upload/agent-link and agent-upload/human-playback checks passed in desktop Chromium, iPhone WebKit, and Android emulation. Repeated raw-link copying, manual deletion followed by HTTP 404, and native video playback from R2 passed. Synthetic test shares were deleted.
+The complete empty/selected/editor/shared screenshot matrix was captured for desktop light/dark, iPhone WebKit, and Android emulation. Default shared-state page height equals the viewport on all four captures, with no horizontal overflow. The refreshed iPhone Save-button raster was verified at RGB(23,23,23), and the independent full design review returned ship.
+
+After deploying the current flow, production human-upload/agent-link and agent-upload/human-playback checks passed across the three configurations. Repeated preview-link copying, manual deletion followed by HTTP 404, and native video playback directly from R2 passed. Synthetic test shares were deleted.

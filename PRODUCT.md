@@ -28,7 +28,7 @@ Browser, terminal, clipboard, screenshots, documents, code, logs, and arbitrary 
 
 ## Brand Commitments
 
-Focused upload tool without a header or footer. Vercel-inspired monochrome surfaces, restrained borders, light/dark/system themes. A single upload area and expiration selector; preview and image editing appear after selection.
+Focused upload tool without a header or footer. Vercel-inspired monochrome surfaces and restrained borders. Appearance follows the browser automatically, with no theme switch. One workspace replaces its content as a file is selected, edited, and shared; no stacked preview/result cards. Expose one preview/download link. Support continuous sharing with private in-tab history and queued file selection. Image editing uses a desktop dialog and a full-screen mobile workspace.
 
 ## Product Principles
 

@@ -44,7 +44,7 @@ export default function AnnotationEditor({
     [marks, setMarks] = useState<Mark[]>([]),
     [redo, setRedo] = useState<Mark[]>([]),
     [tool, setTool] = useState<Tool>("pen"),
-    [color, setColor] = useState("#2563eb"),
+    [color, setColor] = useState("#ef4444"),
     [width, setWidth] = useState(4),
     [error, setError] = useState(""),
     [saving, setSaving] = useState(false),
@@ -288,30 +288,91 @@ export default function AnnotationEditor({
         if (!open && !saving) onClose();
       }}
     >
-      <DialogContent className="annotation-dialog">
+      <DialogContent
+        className="annotation-dialog"
+        showCloseButton={false}
+        onKeyDown={(e) => {
+          if (
+            (e.metaKey || e.ctrlKey) &&
+            e.key.toLowerCase() === "z" &&
+            !saving &&
+            !(e.target instanceof HTMLInputElement)
+          ) {
+            e.preventDefault();
+            if (e.shiftKey && redo.length) {
+              setMarks((m) => [...m, redo.at(-1)!]);
+              setRedo((r) => r.slice(0, -1));
+            } else if (!e.shiftKey && marks.length) {
+              setRedo((r) => [...r, marks.at(-1)!]);
+              setMarks((m) => m.slice(0, -1));
+            }
+          }
+        }}
+      >
         <DialogTitle>Edit image</DialogTitle>
-        <DialogDescription>
-          Add a little context before sharing. Edits stay in your browser until
-          you upload.
+        <DialogDescription className="sr-only">
+          Draw on the image, then save your changes before sharing.
         </DialogDescription>
         <div
           className="annotation-toolbar"
           role="toolbar"
           aria-label="Annotation tools"
         >
-          {tools.map(({ id, Icon, label }) => (
+          <div className="annotation-tools">
+            {tools.map(({ id, Icon, label }) => (
+              <Button
+                key={id}
+                variant={tool === id ? "default" : "outline"}
+                aria-label={label}
+                title={label}
+                aria-pressed={tool === id}
+                onClick={() => setTool(id)}
+              >
+                <Icon size={16} />
+                <span>{label}</span>
+              </Button>
+            ))}
+          </div>
+          <div className="annotation-history">
             <Button
-              key={id}
-              variant={tool === id ? "default" : "outline"}
+              variant="ghost"
               size="icon"
-              aria-label={label}
-              title={label}
-              aria-pressed={tool === id}
-              onClick={() => setTool(id)}
+              aria-label="Undo"
+              disabled={!marks.length}
+              onClick={() => {
+                setRedo((r) => [...r, marks.at(-1)!]);
+                setMarks((m) => m.slice(0, -1));
+              }}
             >
-              <Icon size={18} />
+              <Undo2 size={18} />
             </Button>
-          ))}
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Redo"
+              disabled={!redo.length}
+              onClick={() => {
+                setMarks((m) => [...m, redo.at(-1)!]);
+                setRedo((r) => r.slice(0, -1));
+              }}
+            >
+              <Redo2 size={18} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Clear annotations"
+              disabled={!marks.length}
+              onClick={() => {
+                setMarks([]);
+                setRedo([]);
+              }}
+            >
+              <Trash2 size={18} />
+            </Button>
+          </div>
+        </div>
+        <div className="annotation-settings">
           <label className="color-control">
             Color
             <input
@@ -332,42 +393,6 @@ export default function AnnotationEditor({
               onChange={(e) => setWidth(Number(e.target.value))}
             />
           </label>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Undo"
-            disabled={!marks.length}
-            onClick={() => {
-              setRedo((r) => [...r, marks.at(-1)!]);
-              setMarks((m) => m.slice(0, -1));
-            }}
-          >
-            <Undo2 size={18} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Redo"
-            disabled={!redo.length}
-            onClick={() => {
-              setMarks((m) => [...m, redo.at(-1)!]);
-              setRedo((r) => r.slice(0, -1));
-            }}
-          >
-            <Redo2 size={18} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Clear annotations"
-            disabled={!marks.length}
-            onClick={() => {
-              setMarks([]);
-              setRedo([]);
-            }}
-          >
-            <Trash2 size={18} />
-          </Button>
         </div>
         <div className="annotation-stage">
           {!size.width && !error ? (
@@ -386,41 +411,47 @@ export default function AnnotationEditor({
             />
           )}
         </div>
-        <div className="export-controls">
-          <label>
-            Format
-            <select value={format} onChange={(e) => setFormat(e.target.value)}>
-              <option value="image/png">PNG · lossless</option>
-              <option value="image/jpeg">JPEG · smaller file</option>
-            </select>
-          </label>
-          <label>
-            Resolution
-            <select
-              value={resolution}
-              onChange={(e) => setResolution(e.target.value)}
-            >
-              <option value="original">Original size</option>
-              <option value="4096">Up to 4096 px</option>
-              <option value="2048">Up to 2048 px</option>
-              <option value="1024">Up to 1024 px</option>
-            </select>
-          </label>
-          {format === "image/jpeg" && (
+        <details className="editor-advanced">
+          <summary>Export settings</summary>
+          <div className="export-controls">
             <label>
-              Quality
-              <input
-                type="range"
-                min=".3"
-                max="1"
-                step=".05"
-                value={quality}
-                onChange={(e) => setQuality(Number(e.target.value))}
-              />
+              Format
+              <select
+                value={format}
+                onChange={(e) => setFormat(e.target.value)}
+              >
+                <option value="image/png">PNG · lossless</option>
+                <option value="image/jpeg">JPEG · smaller file</option>
+              </select>
             </label>
-          )}
-        </div>
-        <p id="annotation-keyboard-help" className="fine-print">
+            <label>
+              Resolution
+              <select
+                value={resolution}
+                onChange={(e) => setResolution(e.target.value)}
+              >
+                <option value="original">Original size</option>
+                <option value="4096">Up to 4096 px</option>
+                <option value="2048">Up to 2048 px</option>
+                <option value="1024">Up to 1024 px</option>
+              </select>
+            </label>
+            {format === "image/jpeg" && (
+              <label>
+                Quality
+                <input
+                  type="range"
+                  min=".3"
+                  max="1"
+                  step=".05"
+                  value={quality}
+                  onChange={(e) => setQuality(Number(e.target.value))}
+                />
+              </label>
+            )}
+          </div>
+        </details>
+        <p id="annotation-keyboard-help" className="sr-only">
           Animated images become a still image. Focus the canvas: arrow keys
           move, Space starts a mark, Enter finishes, Escape cancels. Hold Shift
           to move faster.
@@ -430,18 +461,26 @@ export default function AnnotationEditor({
             {error}
           </p>
         )}
-        <div className="dialog-actions">
-          <Button variant="outline" disabled={saving} onClick={onClose}>
-            Keep original
-          </Button>
-          <Button disabled={!size.width || saving} onClick={apply}>
-            {saving ? (
-              <Loader2 className="spin" size={16} />
-            ) : (
-              <Check size={16} />
-            )}
-            Apply annotations
-          </Button>
+        <div className="editor-bottom">
+          <span>Draw on the image to annotate.</span>
+          <div className="dialog-actions">
+            <Button variant="outline" disabled={saving} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              className="editor-save"
+              data-disabled={!size.width || saving}
+              disabled={!size.width || saving}
+              onClick={apply}
+            >
+              {saving ? (
+                <Loader2 className="spin" size={16} />
+              ) : (
+                <Check size={16} />
+              )}
+              Save changes
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

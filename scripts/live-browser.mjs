@@ -36,6 +36,18 @@ try {
         page = await context.newPage();
       page.setDefaultTimeout(60000);
       page.setDefaultNavigationTimeout(120000);
+      await page.addInitScript(() => {
+        const send = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.send = function (...args) {
+          this.addEventListener("load", () => {
+            try {
+              const data = JSON.parse(this.responseText);
+              if (data.deleteCapability) window.__testShare = data;
+            } catch {}
+          });
+          return send.apply(this, args);
+        };
+      });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(agent.previewUrl);
@@ -48,11 +60,12 @@ try {
         .getByLabel("Choose a file to share")
         .setInputFiles("artifacts/media/image.png");
       await page
-        .getByRole("button", { name: "Create share link", exact: true })
+        .getByRole("button", { name: "Share file", exact: true })
         .click();
-      await expect(page.locator(".status-pill")).toContainText("Live share");
-      const rawUrl = await page.locator("#raw-url").inputValue();
-      const share = { rawUrl };
+      await expect(page.locator("#share-url")).toBeVisible();
+      const previewUrl = await page.locator("#share-url").inputValue();
+      const share = await page.evaluate(() => window.__testShare);
+      shares.push(share);
       await expect
         .poll(() =>
           page.locator(".image-preview img").evaluate((e) => e.naturalWidth),
@@ -62,11 +75,11 @@ try {
       if (name === "desktop") {
         for (let i = 0; i < 2; i++) {
           await page
-            .getByRole("button", { name: "Copy raw URL", exact: true })
+            .getByRole("button", { name: "Copy link", exact: true })
             .click();
           assert.equal(
             await page.evaluate(() => navigator.clipboard.readText()),
-            share.rawUrl,
+            previewUrl,
           );
           await page.waitForTimeout(1700);
         }
@@ -85,7 +98,7 @@ try {
         .getByRole("button", { name: "Delete share", exact: true })
         .click();
       await expect(
-        page.getByText("Share deleted. Choose another file."),
+        page.getByText("Share deleted.", { exact: true }),
       ).toBeVisible();
       assert.equal(
         (await fetch(share.rawUrl, { redirect: "manual" })).status,
@@ -144,7 +157,7 @@ try {
     ),
   );
 } finally {
-  for (const s of shares.filter((s) => s.deleteCapability))
+  for (const s of shares.filter((s) => s?.deleteCapability))
     await fetch(origin + "/api/shares/" + s.token, {
       method: "DELETE",
       headers: { Authorization: "Bearer " + s.deleteCapability },
