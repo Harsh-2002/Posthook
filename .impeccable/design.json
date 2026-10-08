@@ -1,54 +1,13 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-08T16:10:32Z",
+  "generatedAt": "2026-10-08T16:54:37Z",
   "title": "Design System: Posthook",
   "extensions": {
     "colorMeta": {
-      "primary": {
-        "role": "primary",
-        "displayName": "Posthook Blue",
-        "tonalRamp": [
-          "oklch(15% 0.215 262.9)",
-          "oklch(25% 0.215 262.9)",
-          "oklch(35% 0.215 262.9)",
-          "oklch(45% 0.215 262.9)",
-          "oklch(55% 0.215 262.9)",
-          "oklch(65% 0.215 262.9)",
-          "oklch(80% 0.215 262.9)",
-          "oklch(95% 0.215 262.9)"
-        ]
-      },
-      "primary-dark": {
-        "role": "primary",
-        "displayName": "Posthook Blue for Dark Mode",
-        "tonalRamp": [
-          "oklch(15% 0.192 262.3)",
-          "oklch(25% 0.192 262.3)",
-          "oklch(35% 0.192 262.3)",
-          "oklch(45% 0.192 262.3)",
-          "oklch(55% 0.192 262.3)",
-          "oklch(65% 0.192 262.3)",
-          "oklch(80% 0.192 262.3)",
-          "oklch(95% 0.192 262.3)"
-        ]
-      },
-      "primary-foreground": {
-        "role": "neutral",
-        "displayName": "Primary Action Text",
-        "tonalRamp": [
-          "oklch(15% 0.000 89.9)",
-          "oklch(25% 0.000 89.9)",
-          "oklch(35% 0.000 89.9)",
-          "oklch(45% 0.000 89.9)",
-          "oklch(55% 0.000 89.9)",
-          "oklch(65% 0.000 89.9)",
-          "oklch(80% 0.000 89.9)",
-          "oklch(95% 0.000 89.9)"
-        ]
-      },
       "background": {
         "role": "neutral",
         "displayName": "Light Canvas",
+        "canonical": "#ffffff",
         "tonalRamp": [
           "oklch(15% 0.000 89.9)",
           "oklch(25% 0.000 89.9)",
@@ -63,20 +22,22 @@
       "background-dark": {
         "role": "neutral",
         "displayName": "Dark Canvas",
+        "canonical": "#0a0a0a",
         "tonalRamp": [
-          "oklch(15% 0.005 248.1)",
-          "oklch(25% 0.005 248.1)",
-          "oklch(35% 0.005 248.1)",
-          "oklch(45% 0.005 248.1)",
-          "oklch(55% 0.005 248.1)",
-          "oklch(65% 0.005 248.1)",
-          "oklch(80% 0.005 248.1)",
-          "oklch(95% 0.005 248.1)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "surface": {
         "role": "neutral",
         "displayName": "Light Panel Surface",
+        "canonical": "#ffffff",
         "tonalRamp": [
           "oklch(15% 0.000 89.9)",
           "oklch(25% 0.000 89.9)",
@@ -91,174 +52,232 @@
       "surface-dark": {
         "role": "neutral",
         "displayName": "Dark Panel Surface",
+        "canonical": "#111111",
         "tonalRamp": [
-          "oklch(15% 0.007 248.2)",
-          "oklch(25% 0.007 248.2)",
-          "oklch(35% 0.007 248.2)",
-          "oklch(45% 0.007 248.2)",
-          "oklch(55% 0.007 248.2)",
-          "oklch(65% 0.007 248.2)",
-          "oklch(80% 0.007 248.2)",
-          "oklch(95% 0.007 248.2)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "foreground": {
         "role": "neutral",
         "displayName": "Light Primary Text",
+        "canonical": "#171717",
         "tonalRamp": [
-          "oklch(15% 0.006 271.2)",
-          "oklch(25% 0.006 271.2)",
-          "oklch(35% 0.006 271.2)",
-          "oklch(45% 0.006 271.2)",
-          "oklch(55% 0.006 271.2)",
-          "oklch(65% 0.006 271.2)",
-          "oklch(80% 0.006 271.2)",
-          "oklch(95% 0.006 271.2)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "foreground-dark": {
         "role": "neutral",
         "displayName": "Dark Primary Text",
+        "canonical": "#ededed",
         "tonalRamp": [
-          "oklch(15% 0.005 258.3)",
-          "oklch(25% 0.005 258.3)",
-          "oklch(35% 0.005 258.3)",
-          "oklch(45% 0.005 258.3)",
-          "oklch(55% 0.005 258.3)",
-          "oklch(65% 0.005 258.3)",
-          "oklch(80% 0.005 258.3)",
-          "oklch(95% 0.005 258.3)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "muted": {
         "role": "neutral",
         "displayName": "Light Muted Text",
+        "canonical": "#666666",
         "tonalRamp": [
-          "oklch(15% 0.016 262.3)",
-          "oklch(25% 0.016 262.3)",
-          "oklch(35% 0.016 262.3)",
-          "oklch(45% 0.016 262.3)",
-          "oklch(55% 0.016 262.3)",
-          "oklch(65% 0.016 262.3)",
-          "oklch(80% 0.016 262.3)",
-          "oklch(95% 0.016 262.3)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "muted-dark": {
         "role": "neutral",
         "displayName": "Dark Muted Text",
+        "canonical": "#a1a1a1",
         "tonalRamp": [
-          "oklch(15% 0.015 258.4)",
-          "oklch(25% 0.015 258.4)",
-          "oklch(35% 0.015 258.4)",
-          "oklch(45% 0.015 258.4)",
-          "oklch(55% 0.015 258.4)",
-          "oklch(65% 0.015 258.4)",
-          "oklch(80% 0.015 258.4)",
-          "oklch(95% 0.015 258.4)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "border": {
         "role": "neutral",
         "displayName": "Light Border",
+        "canonical": "#e5e5e5",
         "tonalRamp": [
-          "oklch(15% 0.006 264.5)",
-          "oklch(25% 0.006 264.5)",
-          "oklch(35% 0.006 264.5)",
-          "oklch(45% 0.006 264.5)",
-          "oklch(55% 0.006 264.5)",
-          "oklch(65% 0.006 264.5)",
-          "oklch(80% 0.006 264.5)",
-          "oklch(95% 0.006 264.5)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "border-dark": {
         "role": "neutral",
         "displayName": "Dark Border",
+        "canonical": "#292929",
         "tonalRamp": [
-          "oklch(15% 0.013 253.0)",
-          "oklch(25% 0.013 253.0)",
-          "oklch(35% 0.013 253.0)",
-          "oklch(45% 0.013 253.0)",
-          "oklch(55% 0.013 253.0)",
-          "oklch(65% 0.013 253.0)",
-          "oklch(80% 0.013 253.0)",
-          "oklch(95% 0.013 253.0)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "secondary": {
         "role": "neutral",
         "displayName": "Light Secondary Surface",
+        "canonical": "#f5f5f5",
         "tonalRamp": [
-          "oklch(15% 0.003 264.5)",
-          "oklch(25% 0.003 264.5)",
-          "oklch(35% 0.003 264.5)",
-          "oklch(45% 0.003 264.5)",
-          "oklch(55% 0.003 264.5)",
-          "oklch(65% 0.003 264.5)",
-          "oklch(80% 0.003 264.5)",
-          "oklch(95% 0.003 264.5)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "secondary-dark": {
         "role": "neutral",
         "displayName": "Dark Secondary Surface",
+        "canonical": "#1a1a1a",
         "tonalRamp": [
-          "oklch(15% 0.013 253.0)",
-          "oklch(25% 0.013 253.0)",
-          "oklch(35% 0.013 253.0)",
-          "oklch(45% 0.013 253.0)",
-          "oklch(55% 0.013 253.0)",
-          "oklch(65% 0.013 253.0)",
-          "oklch(80% 0.013 253.0)",
-          "oklch(95% 0.013 253.0)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Ink Action",
+        "canonical": "#171717",
+        "tonalRamp": [
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
+        ]
+      },
+      "primary-dark": {
+        "role": "primary",
+        "displayName": "Light Ink Action for Dark Mode",
+        "canonical": "#ededed",
+        "tonalRamp": [
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "neutral",
+        "displayName": "Light Action Text",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
+        ]
+      },
+      "primary-foreground-dark": {
+        "role": "neutral",
+        "displayName": "Dark Action Text",
+        "canonical": "#0a0a0a",
+        "tonalRamp": [
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "preview": {
         "role": "neutral",
         "displayName": "Light Preview Surface",
+        "canonical": "#f7f7f7",
         "tonalRamp": [
-          "oklch(15% 0.003 264.5)",
-          "oklch(25% 0.003 264.5)",
-          "oklch(35% 0.003 264.5)",
-          "oklch(45% 0.003 264.5)",
-          "oklch(55% 0.003 264.5)",
-          "oklch(65% 0.003 264.5)",
-          "oklch(80% 0.003 264.5)",
-          "oklch(95% 0.003 264.5)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "preview-dark": {
         "role": "neutral",
         "displayName": "Dark Preview Surface",
+        "canonical": "#0f0f0f",
         "tonalRamp": [
-          "oklch(15% 0.008 248.2)",
-          "oklch(25% 0.008 248.2)",
-          "oklch(35% 0.008 248.2)",
-          "oklch(45% 0.008 248.2)",
-          "oklch(55% 0.008 248.2)",
-          "oklch(65% 0.008 248.2)",
-          "oklch(80% 0.008 248.2)",
-          "oklch(95% 0.008 248.2)"
-        ]
-      },
-      "destructive": {
-        "role": "error",
-        "displayName": "Destructive Red",
-        "tonalRamp": [
-          "oklch(15% 0.215 27.3)",
-          "oklch(25% 0.215 27.3)",
-          "oklch(35% 0.215 27.3)",
-          "oklch(45% 0.215 27.3)",
-          "oklch(55% 0.215 27.3)",
-          "oklch(65% 0.215 27.3)",
-          "oklch(80% 0.215 27.3)",
-          "oklch(95% 0.215 27.3)"
+          "oklch(15% 0.000 89.9)",
+          "oklch(25% 0.000 89.9)",
+          "oklch(35% 0.000 89.9)",
+          "oklch(45% 0.000 89.9)",
+          "oklch(55% 0.000 89.9)",
+          "oklch(65% 0.000 89.9)",
+          "oklch(80% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
         ]
       },
       "error": {
-        "role": "error",
-        "displayName": "Light Error Red",
+        "role": "tertiary",
+        "displayName": "Error Red",
+        "canonical": "#b91c1c",
         "tonalRamp": [
           "oklch(15% 0.190 27.5)",
           "oklch(25% 0.190 27.5)",
@@ -271,8 +290,9 @@
         ]
       },
       "error-dark": {
-        "role": "error",
-        "displayName": "Dark Error Red",
+        "role": "tertiary",
+        "displayName": "Error Red for Dark Mode",
+        "canonical": "#ff9c9c",
         "tonalRamp": [
           "oklch(15% 0.119 20.0)",
           "oklch(25% 0.119 20.0)",
@@ -284,9 +304,40 @@
           "oklch(95% 0.119 20.0)"
         ]
       },
+      "error-surface": {
+        "role": "tertiary",
+        "displayName": "Translucent Error Surface",
+        "canonical": "#b91c1c0d",
+        "tonalRamp": [
+          "oklch(15% 0.190 27.5 / 0.051)",
+          "oklch(25% 0.190 27.5 / 0.051)",
+          "oklch(35% 0.190 27.5 / 0.051)",
+          "oklch(45% 0.190 27.5 / 0.051)",
+          "oklch(55% 0.190 27.5 / 0.051)",
+          "oklch(65% 0.190 27.5 / 0.051)",
+          "oklch(80% 0.190 27.5 / 0.051)",
+          "oklch(95% 0.190 27.5 / 0.051)"
+        ]
+      },
+      "error-surface-dark": {
+        "role": "tertiary",
+        "displayName": "Translucent Error Surface for Dark Mode",
+        "canonical": "#ff7f7f12",
+        "tonalRamp": [
+          "oklch(15% 0.156 21.6 / 0.071)",
+          "oklch(25% 0.156 21.6 / 0.071)",
+          "oklch(35% 0.156 21.6 / 0.071)",
+          "oklch(45% 0.156 21.6 / 0.071)",
+          "oklch(55% 0.156 21.6 / 0.071)",
+          "oklch(65% 0.156 21.6 / 0.071)",
+          "oklch(80% 0.156 21.6 / 0.071)",
+          "oklch(95% 0.156 21.6 / 0.071)"
+        ]
+      },
       "success": {
-        "role": "success",
-        "displayName": "Light Success Green",
+        "role": "tertiary",
+        "displayName": "Success Green",
+        "canonical": "#168357",
         "tonalRamp": [
           "oklch(15% 0.116 160.0)",
           "oklch(25% 0.116 160.0)",
@@ -299,8 +350,9 @@
         ]
       },
       "success-dark": {
-        "role": "success",
-        "displayName": "Dark Success Green",
+        "role": "tertiary",
+        "displayName": "Success Green for Dark Mode",
+        "canonical": "#5fc697",
         "tonalRamp": [
           "oklch(15% 0.119 161.8)",
           "oklch(25% 0.119 161.8)",
@@ -311,197 +363,205 @@
           "oklch(80% 0.119 161.8)",
           "oklch(95% 0.119 161.8)"
         ]
+      },
+      "video-background": {
+        "role": "neutral",
+        "displayName": "Video Canvas",
+        "canonical": "#08090a",
+        "tonalRamp": [
+          "oklch(15% 0.003 246.3)",
+          "oklch(25% 0.003 246.3)",
+          "oklch(35% 0.003 246.3)",
+          "oklch(45% 0.003 246.3)",
+          "oklch(55% 0.003 246.3)",
+          "oklch(65% 0.003 246.3)",
+          "oklch(80% 0.003 246.3)",
+          "oklch(95% 0.003 246.3)"
+        ]
       }
     },
     "typographyMeta": {
       "headline": {
         "displayName": "Headline",
-        "purpose": "Landing-level statements and primary page headings in the locally bundled Plus Jakarta Sans Variable family."
-      },
-      "title": {
-        "displayName": "Title",
-        "purpose": "File titles and prominent result headings."
+        "purpose": "Compact titles for the upload panel and image editor."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Default interface copy in the self-hosted Plus Jakarta Sans Variable family imported from Fontsource and bundled as local WOFF2 subsets."
+        "purpose": "Default interface copy and form text."
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Form labels and compact interface actions in the locally bundled Plus Jakarta Sans Variable family."
+        "purpose": "Control labels and compact headings."
       },
       "button": {
         "displayName": "Button",
-        "purpose": "Default shadcn button text."
-      },
-      "upload-action": {
-        "displayName": "Upload Action",
-        "purpose": "The full-width create-share button at the end of the upload form."
-      },
-      "field": {
-        "displayName": "Field",
-        "purpose": "Select and text field contents."
+        "purpose": "Primary and secondary actions."
       },
       "mono": {
-        "displayName": "Mono",
-        "purpose": "Code excerpts and share URL values."
+        "displayName": "Monospace",
+        "purpose": "Text previews, code examples, and share URLs."
       }
     },
     "shadows": [
       {
         "name": "outline-control",
         "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
-        "purpose": "Small resting shadow on outlined buttons."
-      },
-      {
-        "name": "handoff-illustration",
-        "value": "0 8px 20px #00000006",
-        "purpose": "Very faint lift on the empty-state file illustration."
+        "purpose": "Faint resting edge on outlined buttons."
       },
       {
         "name": "annotation-dialog",
         "value": "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
-        "purpose": "Separates the annotation editor from the page beneath it."
+        "purpose": "Separates the image editor from the page."
       }
     ],
     "motion": [
       {
-        "name": "drop-target-state",
-        "value": "background 200ms, border-color 200ms",
-        "purpose": "Subtle response when a file is dragged over the upload target."
+        "name": "dropzone-state",
+        "value": "background 0.2s, border-color 0.2s",
+        "purpose": "Quiet feedback while a file is dragged over the drop target."
       },
       {
-        "name": "button-state",
+        "name": "control-state",
         "value": "all 150ms cubic-bezier(0.4, 0, 0.2, 1)",
-        "purpose": "Default Tailwind transition used by button variants."
-      },
-      {
-        "name": "upload-spinner",
-        "value": "spin 1.2s linear infinite",
-        "purpose": "Visible processing and loading state; disabled by reduced-motion preference."
+        "purpose": "Default button state transition."
       }
     ],
     "breakpoints": [
       {
-        "name": "wide",
-        "value": "1300px"
+        "name": "mobile",
+        "value": "700px"
       },
       {
         "name": "tablet",
         "value": "900px"
       },
       {
-        "name": "mobile",
-        "value": "700px"
+        "name": "wide",
+        "value": "1300px"
       }
     ]
   },
   "components": [
     {
-      "name": "Primary Button",
+      "name": "Upload Action",
       "kind": "button",
-      "refersTo": "button-primary",
-      "description": "Default filled action for creating or continuing a handoff.",
-      "html": "<button class=\"ds-button-primary\">Create share link <svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14M12 5l7 7-7 7\"/></svg></button>",
-      "css": ".ds-button-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: 500 14px/1.4286 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); white-space: nowrap; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); }\n.ds-button-primary:hover { background: color-mix(in oklab, var(--primary) 90%, transparent); }\n.ds-button-primary:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 50%, transparent); }\n.ds-button-primary:disabled { opacity: 0.5; cursor: not-allowed; }\n.ds-button-primary svg { width: 16px; height: 16px; flex-shrink: 0; pointer-events: none; }"
+      "refersTo": "upload-submit",
+      "description": "Full-width action that creates the temporary share link.",
+      "html": "<button class=\"ds-upload-action\" type=\"button\"><span>Create share link</span><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></button>",
+      "css": ".ds-upload-action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--primary); color: var(--primary-foreground); font: 500 14px/1.4286 \"Plus Jakarta Sans Variable\", sans-serif; cursor: pointer; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-upload-action svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .ds-upload-action:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); } .ds-upload-action:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; } .ds-upload-action:disabled { background: var(--secondary); color: var(--muted); border: 1px solid var(--border); }"
     },
     {
-      "name": "Outline Button",
+      "name": "Outline Picker Button",
       "kind": "button",
       "refersTo": "button-outline",
-      "description": "Quiet secondary action with a fine border and neutral hover surface.",
-      "html": "<button class=\"ds-button-outline\">Paste</button>",
-      "css": ".ds-button-outline { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 8px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); font: 500 14px/1.4286 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); white-space: nowrap; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); }\n.ds-button-outline:hover { background: var(--secondary); }\n:host-context(.dark) .ds-button-outline { background: color-mix(in oklab, var(--border) 30%, transparent); }\n:host-context(.dark) .ds-button-outline:hover { background: color-mix(in oklab, var(--border) 50%, transparent); }\n.ds-button-outline:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 50%, transparent); }\n.ds-button-outline:disabled { opacity: 0.5; cursor: not-allowed; }"
+      "description": "Quiet secondary action for choosing or pasting a file.",
+      "html": "<button class=\"ds-outline-button\" type=\"button\">Paste</button>",
+      "css": ".ds-outline-button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); font: 500 13px/1.4286 \"Plus Jakarta Sans Variable\", sans-serif; cursor: pointer; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-outline-button:hover { background: var(--secondary); } .ds-outline-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }"
     },
     {
       "name": "Ghost Icon Button",
       "kind": "button",
       "refersTo": "button-ghost",
-      "description": "Compact icon action that stays transparent until hover.",
-      "html": "<button class=\"ds-button-ghost\" aria-label=\"Remove selected file\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M18 6 6 18M6 6l12 12\"/></svg></button>",
-      "css": ".ds-button-ghost { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); font: 500 14px/1.4286 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); }\n.ds-button-ghost:hover { background: var(--secondary); }\n:host-context(.dark) .ds-button-ghost:hover { background: color-mix(in oklab, var(--secondary) 50%, transparent); }\n.ds-button-ghost:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 50%, transparent); }\n.ds-button-ghost:disabled { opacity: 0.5; cursor: not-allowed; }\n.ds-button-ghost svg { width: 16px; height: 16px; flex-shrink: 0; pointer-events: none; }"
+      "description": "Compact transparent action used to remove a selected file.",
+      "html": "<button class=\"ds-ghost-icon\" type=\"button\" aria-label=\"Remove selected file\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"m18 6-12 12M6 6l12 12\"/></svg></button>",
+      "css": ".ds-ghost-icon { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); cursor: pointer; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-ghost-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; } .ds-ghost-icon:hover { background: var(--secondary); } .ds-ghost-icon:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }"
     },
     {
-      "name": "Upload Action",
-      "kind": "button",
-      "refersTo": "upload-submit",
-      "description": "Full-width primary action at the bottom of the upload form.",
-      "html": "<button class=\"ds-upload-action\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14M12 5l7 7-7 7\"/></svg><span>Create share link</span></button>",
-      "css": ".ds-upload-action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 43px; margin-top: 25px; padding: 8px 12px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; font: 500 12px/1.4286 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); text-align: left; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); }\n.ds-upload-action:hover { background: color-mix(in oklab, var(--primary) 90%, transparent); }\n.ds-upload-action:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 50%, transparent); }\n.ds-upload-action:disabled { border: 1px solid var(--border); background: var(--secondary); color: var(--muted); cursor: not-allowed; }\n.ds-upload-action svg { width: 17px; height: 17px; flex-shrink: 0; pointer-events: none; }\n.ds-upload-action span { margin-right: auto; }\n@media (max-width: 700px) { .ds-upload-action { height: 46px; } }"
+      "name": "Expiration Selector",
+      "kind": "input",
+      "refersTo": "lifetime-select",
+      "description": "Native lifetime choices with a custom chevron and clear label.",
+      "html": "<label class=\"ds-expiration-label\" for=\"ds-expiration\">Expire after</label><div class=\"ds-expiration\"><select id=\"ds-expiration\"><option>1 hour · default</option><option>15 minutes</option><option>6 hours</option><option>1 day</option><option>3 days</option><option>7 days</option></select><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"m6 9 6 6 6-6\"/></svg></div>",
+      "css": ".ds-expiration-label { display: block; margin-bottom: 10px; color: var(--foreground); font: 600 13px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-expiration { position: relative; } .ds-expiration select { width: 100%; height: 44px; appearance: none; padding: 10px 36px 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--foreground); font: 400 14px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-expiration svg { position: absolute; top: 50%; right: 12px; width: 16px; height: 16px; transform: translateY(-50%); fill: none; stroke: var(--muted); stroke-width: 1.8; pointer-events: none; } .ds-expiration select:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }"
+    },
+    {
+      "name": "Appearance Selector",
+      "kind": "custom",
+      "refersTo": "appearance-selector",
+      "description": "Three compact icon controls for light, system, and dark appearance.",
+      "html": "<div class=\"ds-appearance\" aria-label=\"Color theme\"><button type=\"button\" aria-label=\"Light theme\" aria-pressed=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42\"/></svg></button><button type=\"button\" aria-label=\"System theme\" aria-pressed=\"true\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M8 22h8m-4-4v4\"/></svg></button><button type=\"button\" aria-label=\"Dark theme\" aria-pressed=\"false\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z\"/></svg></button></div>",
+      "css": ".ds-appearance { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; } .ds-appearance button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; } .ds-appearance button[aria-pressed=\"true\"] { background: var(--secondary); color: var(--foreground); } .ds-appearance svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .ds-appearance button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }"
+    },
+    {
+      "name": "Upload Panel",
+      "kind": "card",
+      "refersTo": "upload-panel",
+      "description": "The single bordered panel that holds file selection, expiration, and upload.",
+    "html": "<section class=\"ds-upload-panel\"><div class=\"ds-panel-heading\"><h2>Share a file</h2><span>10 MiB max</span></div><p>Public uploads. Anyone with your link can access the file.</p></section>",
+    "css": ".ds-upload-panel { min-width: 0; overflow: hidden; padding: 28px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--foreground); } .ds-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 22px; } .ds-panel-heading h2 { margin: 0; font: 600 22px/1.3 \"Plus Jakarta Sans Variable\", sans-serif; letter-spacing: -0.025em; } .ds-panel-heading span { color: var(--muted); font: 500 11px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-upload-panel p { margin: 0; color: var(--muted); font: 400 11px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } @media (max-width: 700px) { .ds-upload-panel { padding: 20px; } }"
     },
     {
       "name": "File Drop Target",
       "kind": "custom",
-      "refersTo": "drop-target",
-      "description": "Centered file prompt with a visible drag-over state.",
-      "html": "<div class=\"ds-drop-target\"><svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 16V4m0 0L7 9m5-5 5 5\"/><path d=\"M20 16.5v2A1.5 1.5 0 0 1 18.5 20h-13A1.5 1.5 0 0 1 4 18.5v-2\"/></svg><strong>Drop something here.</strong><span>Any file. An image, a document, a little context.</span></div>",
-      "css": ".ds-drop-target { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 227px; padding: 24px 15px; border: 1px dashed #cbd0d8; border-radius: 10px; text-align: center; transition: background 200ms, border-color 200ms; }\n.ds-drop-target > svg { margin-bottom: 13px; color: var(--primary); }\n.ds-drop-target > strong { margin-bottom: 5px; color: var(--foreground); font: 600 16px/1.6 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); letter-spacing: -0.02em; }\n.ds-drop-target > span { color: var(--muted); font: 400 11px/1.6 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); }\n:host-context(.dark) .ds-drop-target { border-color: #49515c; }\n.ds-drop-target.is-dragging { border-color: var(--primary); background: #2563eb12; }\n@media (max-width: 700px) { .ds-drop-target { min-height: 230px; } }"
-    },
-    {
-      "name": "Text Field",
-      "kind": "input",
-      "refersTo": "field-input",
-      "description": "Standard select and text field surface for upload details.",
-      "html": "<label class=\"ds-field-label\" for=\"ds-lifetime\">Link lifetime</label><input id=\"ds-lifetime\" class=\"ds-field\" value=\"1 hour\" readonly />",
-      "css": ".ds-field-label { display: block; margin-bottom: 9px; color: var(--foreground); font: 600 12px/1.6 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); }\n.ds-field { display: block; width: 100%; min-height: 42px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--foreground); font: 400 12px/1.6 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); }\n.ds-field:focus { outline: 2px solid var(--primary); outline-offset: 4px; }\n.ds-field::placeholder { color: var(--muted); font-size: 11px; }"
-    },
-    {
-      "name": "Content Panel",
-      "kind": "card",
-      "refersTo": "content-panel",
-      "description": "Bordered neutral panel used for upload and result content.",
-      "html": "<section class=\"ds-content-panel\"><div class=\"ds-content-panel-heading\"><strong>Create a share</strong><span>10 MiB max</span></div><p>Choose a file and set its lifetime.</p></section>",
-      "css": ".ds-content-panel { min-width: 0; overflow: hidden; padding: 24px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--foreground); }\n.ds-content-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 22px; }\n.ds-content-panel-heading strong { font: 650 13px/1.6 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); }\n.ds-content-panel-heading span { color: var(--muted); font: 500 11px/1.6 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); }\n.ds-content-panel p { margin: 0; color: var(--muted); font: 400 12px/1.8 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); }"
-    },
-    {
-      "name": "Site Header",
-      "kind": "nav",
-      "refersTo": "site-header",
-      "description": "Restrained wordmark, documentation link, and three-mode theme selector.",
-      "html": "<header class=\"ds-site-header\"><a class=\"ds-brand\" href=\"#\"><span class=\"ds-brand-mark\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 17 17 7M8 7h9v9\"/></svg></span>posthook<span class=\"ds-brand-period\">.</span></a><nav class=\"ds-header-nav\"><a class=\"ds-docs-link\" href=\"#\">API &amp; CLI <svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 17 17 7M8 7h9v9\"/></svg></a><div class=\"ds-theme-switch\" aria-label=\"Color theme\"><button aria-label=\"Light theme\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-3.07-7.07-1.41 1.41M6.34 17.66l-1.41 1.41\"/></svg></button><button aria-label=\"System theme\" aria-pressed=\"true\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M8 21h8M12 17v4\"/></svg></button><button aria-label=\"Dark theme\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.9 12.5A9 9 0 0 1 11.5 3a9 9 0 1 0 9.4 9.5Z\"/></svg></button></div></nav></header>",
-      "css": ".ds-site-header { display: flex; align-items: center; justify-content: space-between; height: 105px; border-bottom: 1px solid var(--border); color: var(--foreground); }\n.ds-brand { display: flex; align-items: center; gap: 9px; color: var(--foreground); font: 750 25px/1.2 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); letter-spacing: -0.04em; text-decoration: none; }\n.ds-brand-mark { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9px; background: var(--primary); color: #fff; }\n.ds-brand-period { margin-left: -8px; color: var(--primary); }\n.ds-header-nav { display: flex; align-items: center; gap: 30px; }\n.ds-docs-link { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 600 12px/1.6 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); text-decoration: none; }\n.ds-docs-link:hover { color: var(--foreground); }\n.ds-theme-switch { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; }\n.ds-theme-switch button { display: grid; place-items: center; width: 29px; height: 27px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); }\n.ds-theme-switch button[aria-pressed=\"true\"] { background: var(--secondary); color: var(--foreground); }\n.ds-theme-switch button:hover { color: var(--foreground); }\n.ds-site-header a:focus-visible, .ds-theme-switch button:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }\n@media (max-width: 700px) { .ds-site-header { height: 78px; } .ds-brand { font-size: 22px; } .ds-brand-mark { width: 29px; height: 29px; } .ds-header-nav { gap: 16px; } .ds-docs-link { font-size: 10px; } .ds-theme-switch button { width: 26px; height: 27px; } }"
+      "refersTo": "file-dropzone",
+      "description": "Centered drop, click, and paste affordance before a file is selected.",
+      "html": "<div class=\"ds-dropzone\"><button class=\"ds-dropzone-target\" type=\"button\" aria-label=\"Click to choose a file\"></button><svg class=\"ds-upload-mark\" aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12\"/></svg><h3>Drop your file here</h3><p>Click to upload or paste from your clipboard.</p><div class=\"ds-picker-actions\"><button class=\"ds-choose\" type=\"button\">Choose file</button><button class=\"ds-paste\" type=\"button\">Paste</button></div><span class=\"ds-paste-hint\">or press <kbd>⌘ / Ctrl</kbd> + <kbd>V</kbd></span></div>",
+    "css": ".ds-dropzone { position: relative; display: flex; min-height: 260px; flex-direction: column; align-items: center; justify-content: center; padding: 24px 15px; border: 1px dashed var(--border); border-radius: 10px; background: var(--background); text-align: center; transition: background 0.2s, border-color 0.2s; } .ds-dropzone-target { position: absolute; inset: 0; z-index: 1; border: 0; border-radius: inherit; background: transparent; cursor: pointer; } .ds-dropzone-target:hover { background: color-mix(in srgb, var(--foreground) 2%, transparent); } .ds-dropzone-target:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; } .ds-upload-mark, .ds-dropzone h3, .ds-dropzone p, .ds-picker-actions, .ds-paste-hint { position: relative; z-index: 2; } .ds-upload-mark { width: 28px; height: 28px; margin-bottom: 18px; fill: none; stroke: var(--foreground); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; } .ds-dropzone h3 { margin: 0 0 5px; color: var(--foreground); font: 600 18px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; letter-spacing: -0.02em; } .ds-dropzone p { margin: 0 0 20px; color: var(--muted); font: 400 13px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-picker-actions { display: flex; gap: 8px; } .ds-picker-actions button { height: 40px; padding: 8px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font: 500 13px/1.4 \"Plus Jakarta Sans Variable\", sans-serif; cursor: pointer; } .ds-picker-actions .ds-choose { border: 0; background: var(--primary); color: var(--primary-foreground); } .ds-picker-actions .ds-choose:hover { background: color-mix(in srgb, var(--primary) 90%, transparent); } .ds-picker-actions .ds-paste:hover { background: var(--secondary); } .ds-picker-actions button:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; } .ds-paste-hint { margin-top: 14px; color: var(--muted); font: 400 10px/1.5 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-paste-hint kbd { padding: 1px 4px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); color: var(--foreground); font: 400 10px/1.5 \"Plus Jakarta Sans Variable\", sans-serif; } @media (max-width: 700px) { .ds-dropzone { min-height: 240px; } .ds-picker-actions button { height: 44px; } }"
     },
     {
       "name": "Live Share Status",
       "kind": "chip",
       "refersTo": "live-status",
-      "description": "Text-and-dot indicator for an active temporary share.",
+      "description": "Green text and a small dot identify a created link while retaining a text label.",
       "html": "<span class=\"ds-live-status\"><span aria-hidden=\"true\"></span>Live share</span>",
-      "css": ".ds-live-status { display: inline-flex; align-items: center; gap: 6px; color: #168357; font: 500 10px/1.6 var(--font-sans, \"Plus Jakarta Sans Variable\", sans-serif); }\n.ds-live-status > span { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }\n:host-context(.dark) .ds-live-status { color: #5fc697; }"
+      "css": ".ds-live-status { display: inline-flex; align-items: center; gap: 6px; color: #168357; font: 600 13px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-live-status > span { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }"
+    },
+  {
+    "name": "Share Preview Surface",
+    "kind": "card",
+    "refersTo": "file-preview",
+    "description": "Neutral preview canvas around selected or shared media.",
+    "html": "<div class=\"ds-share-preview\"><div class=\"ds-image-preview\" role=\"img\" aria-label=\"Image preview\"></div></div>",
+    "css": ".ds-share-preview { overflow: hidden; border: 1px solid var(--border); border-radius: 12px; } .ds-image-preview { display: flex; min-height: 300px; align-items: center; justify-content: center; padding: 20px; background: var(--preview-bg); }"
+  },
+    {
+      "name": "Image Annotation Dialog",
+      "kind": "custom",
+      "refersTo": "annotation-dialog",
+      "description": "Focused image editing surface with neutral controls and a preview canvas.",
+      "html": "<div class=\"ds-annotation-scrim\"></div><section class=\"ds-annotation-dialog\" role=\"dialog\" aria-label=\"Edit image\"><h2>Edit image</h2><p>Add a little context before sharing. Edits stay in your browser until you upload.</p><div class=\"ds-annotation-tools\"><button class=\"ds-tool-selected\" type=\"button\" aria-label=\"Pen\">P</button><button type=\"button\" aria-label=\"Highlighter\">H</button><button type=\"button\" aria-label=\"Arrow\">↗</button><button type=\"button\" aria-label=\"Rectangle\">□</button><label>Color <input type=\"color\" value=\"#2563eb\" aria-label=\"Annotation color\"></label></div><div class=\"ds-annotation-stage\">Image canvas</div></section>",
+      "css": ".ds-annotation-scrim { position: fixed; inset: 0; background: rgb(0 0 0 / 0.5); } .ds-annotation-dialog { position: relative; width: calc(100% - 32px); max-width: 960px; max-height: calc(100dvh - 32px); overflow: auto; margin: 16px auto; padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--foreground); box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); } .ds-annotation-dialog h2 { margin: 0 0 8px; font: 600 22px/1.3 \"Plus Jakarta Sans Variable\", sans-serif; letter-spacing: -0.025em; } .ds-annotation-dialog p { margin: 0 0 16px; color: var(--muted); font: 400 12px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-annotation-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; } .ds-annotation-tools button { width: 38px; height: 38px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--foreground); font: 500 12px/1 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-annotation-tools .ds-tool-selected { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); } .ds-annotation-tools label { display: flex; align-items: center; gap: 7px; margin: 0 8px; font: 400 10px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-annotation-tools input[type=color] { width: 29px; height: 29px; padding: 1px; border: 0; background: transparent; } .ds-annotation-stage { display: flex; min-height: 140px; justify-content: center; margin-top: 14px; padding: 12px; border-radius: 8px; background: var(--preview-bg); color: var(--muted); font: 400 11px/1.6 \"Plus Jakarta Sans Variable\", sans-serif; } .ds-annotation-tools button:focus-visible, .ds-annotation-tools input:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; } @media (max-width: 700px) { .ds-annotation-dialog { padding: 18px; } .ds-annotation-tools button { width: 42px; height: 42px; } .ds-annotation-stage { padding: 0; } }"
     }
   ],
   "narrative": {
-    "northStar": "The Quiet Handoff",
-    "overview": "Posthook keeps attention on the file being handed off and on the action that moves it forward. Neutral surfaces, fine borders, and one compact blue accent give the product a precise developer-tool character while letting the file and its share link remain the focus.\n\nControls carry the strongest visual emphasis: a clear filled action, quieter outlined alternatives, readable status labels, and previews on a distinct soft canvas. The same visual language follows a file from upload through a human preview or raw link, with light, dark, and system appearance modes.",
+    "northStar": "The Focused Handoff",
+    "overview": "Posthook puts one useful action at the center of the page: choose a file, set when its link expires, and create the handoff. The visual language is Vercel-inspired and monochrome, using quiet surfaces, fine borders, and compact Plus Jakarta Sans typography to keep attention on the file and its destination.\n\nThe root upload view has no header or footer. It starts with one centered upload panel; selecting a file reveals its preview below that panel. Light, dark, and system appearances share the same grayscale roles. Colored feedback is reserved for errors and success, while annotation colors belong to marks drawn onto an image.",
     "keyCharacteristics": [
-      "Precise, neutral surfaces with restrained brand emphasis.",
-      "A single blue accent for primary actions, focus, and small identity marks.",
-      "File previews and handoff controls share one consistent vocabulary.",
-      "Light, dark, and system modes use paired surface and text colors."
+      "One focused upload task with preview revealed after file selection.",
+      "Monochrome surfaces and controls in light and dark appearances.",
+      "Border-led grouping and restrained corner rounding.",
+      "File annotations are made locally before the edited still image is uploaded."
     ],
     "rules": [
       {
-        "name": "The One Blue Rule",
-        "body": "Keep blue as the only general-purpose accent. Use red and green for error and success feedback only.",
+        "name": "The Monochrome Control Rule",
+        "body": "Keep product surfaces and controls grayscale. Use red and green only for state feedback; image marks may use the color selected in the editor because they become part of the exported image.",
         "section": "colors"
       },
       {
+        "name": "The Single Task Rule",
+        "body": "Keep the initial upload view to file selection, expiration, appearance, and the upload action. Reveal file preview and image editing only after a file is selected.",
+        "section": "layout"
+      },
+      {
         "name": "The Border-First Rule",
-        "body": "Use borders and surface contrast for ordinary grouping; reserve the stronger elevation for the annotation dialog.",
+        "body": "Use borders and tonal contrast for ordinary grouping; reserve stronger elevation for the annotation dialog.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "Do use the blue accent for primary actions, focus, and compact brand marks while keeping general surfaces neutral.",
-      "Do preserve paired light and dark values for the page canvas, panels, text, borders, secondary fills, and preview surfaces.",
-      "Do keep the upload step before the preview on narrow screens and preserve the established touch-sized controls.",
-      "Do respect reduced-motion preferences; the stylesheet removes transitions and animations when they are requested.",
-      "Do pair colored status indicators with visible status text."
+      "Do keep the root upload route to one centered panel and reveal the file preview after selection.",
+      "Do preserve light, dark, and system modes through paired neutral tokens.",
+      "Do keep click, drag-and-drop, and clipboard paste available for file selection.",
+      "Do keep expiration visible beside the appearance controls and retain the one-hour default.",
+      "Do retain keyboard focus visibility, reduced-motion support, and mobile touch sizing.",
+      "Do preserve private deletion controls and read-only public share pages in their existing result and recipient surfaces."
     ],
     "donts": [
-      "Don't add another general-purpose accent color to routine interface content.",
-      "Don't replace the border-led panel structure with heavy shadows; reserve the larger lift for the annotation dialog.",
-      "Don't use color as the only signal for an error, success state, or selected action."
+      "Don't add a persistent header or footer, marketing hero, description field, or empty preview column to the root upload view.",
+      "Don't add blue as a general-purpose interface accent.",
+      "Don't use color alone to communicate errors, success, or the selected annotation tool.",
+      "Don't replace the border-led surfaces with heavy shadows."
     ]
   }
 }

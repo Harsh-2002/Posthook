@@ -6,7 +6,7 @@ Anonymous uploads, safe previews, direct downloads, and image annotations. Any n
 
 ## Use it
 
-Choose, drop, or paste a file. Optionally annotate an image with pen, highlighter, arrows, or rectangles. Edits are flattened locally before upload; animated images become still images. Keyboard drawing: focus the canvas, move with arrows (Shift for larger steps), Space to start, Enter to finish, Escape to cancel. Undo and redo are available.
+Choose, drop, or paste a file. The focused upload screen has no header or footer. Choose an expiration and optionally annotate an image with pen, highlighter, arrows, or rectangles. Edits are flattened locally before upload; animated images become still images. Keyboard drawing: focus the canvas, move with arrows (Shift for larger steps), Space to start, Enter to finish, Escape to cancel. Undo and redo are available.
 
 After upload, share the raw URL with an agent or the preview URL with a person. Copy Markdown or one of three file-aware AI prompts. Keep the uploader tab open to delete early: deletion authorization is private and never embedded in public links. Shared preview pages are read-only.
 

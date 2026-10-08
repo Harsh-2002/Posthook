@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { writeFile, mkdir, readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
+expect.configure({ timeout: 60000 });
 const run = promisify(execFile),
   origin = "https://posthook.dev",
   shares = [];
@@ -33,6 +34,8 @@ try {
     try {
       const context = await browser.newContext(options),
         page = await context.newPage();
+      page.setDefaultTimeout(60000);
+      page.setDefaultNavigationTimeout(120000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(agent.previewUrl);
@@ -82,7 +85,7 @@ try {
         .getByRole("button", { name: "Delete share", exact: true })
         .click();
       await expect(
-        page.getByText("Share deleted. Start a new handoff."),
+        page.getByText("Share deleted. Choose another file."),
       ).toBeVisible();
       assert.equal(
         (await fetch(share.rawUrl, { redirect: "manual" })).status,
@@ -106,6 +109,8 @@ try {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
+    page.setDefaultTimeout(60000);
+    page.setDefaultNavigationTimeout(120000);
     await page.goto(video.previewUrl);
     await expect
       .poll(() => page.locator("video").evaluate((e) => e.readyState))

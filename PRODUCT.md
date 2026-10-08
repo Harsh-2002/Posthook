@@ -28,7 +28,7 @@ Browser, terminal, clipboard, screenshots, documents, code, logs, and arbitrary 
 
 ## Brand Commitments
 
-Premium minimal developer tool; neutral surfaces, one blue accent, light/dark/system themes; fast, accessible, responsive.
+Focused upload tool without a header or footer. Vercel-inspired monochrome surfaces, restrained borders, light/dark/system themes. A single upload area and expiration selector; preview and image editing appear after selection.
 
 ## Product Principles
 

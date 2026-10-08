@@ -16,7 +16,7 @@ for (const [name, engine, options] of [
   try {
     const context = await browser.newContext(options);
     const page = await context.newPage();
-    await page.goto(origin);
+    await page.goto(origin, { timeout: 120000, waitUntil: "domcontentloaded" });
     await page.locator("h1").waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({

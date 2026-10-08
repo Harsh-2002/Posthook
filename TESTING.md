@@ -48,3 +48,7 @@ Initial application JavaScript is approximately 94 KiB gzip, CSS approximately 1
 These measurements do not claim a guaranteed latency, sustained throughput, or a load-test result. No abuse/load test was run against the user's account. Maximum isolated body memory is bounded; several simultaneous large requests can still stress a Free-plan isolate. Cleanup handles at most 20 registrations per invocation and can fall behind heavy anonymous use.
 
 Local evidence files and screenshots are gitignored under `artifacts/` and `.impeccable/review/`; they may contain temporary bearer links. Verification summaries are safe to commit. Never commit signing secrets, account identifiers, or unredacted tail data.
+
+The focused monochrome redesign was checked on the local port-4000 server with all nine browser tests passing. The picker test clicks the full drop area and confirms the initial screen has no header, footer, or empty result panel. Image annotations, keyboard drawing, paste/drop, theme switching, and unavailable-share behavior pass in desktop Chromium, Android emulation, and iPhone WebKit. Fresh light/dark and mobile screenshots show no horizontal overflow.
+
+After deploying the redesign, production human-upload/agent-link and agent-upload/human-playback checks passed in desktop Chromium, iPhone WebKit, and Android emulation. Repeated raw-link copying, manual deletion followed by HTTP 404, and native video playback from R2 passed. Synthetic test shares were deleted.

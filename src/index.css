@@ -5,7 +5,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
-  --color-primary-foreground: #fff;
+  --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--foreground);
   --color-muted: var(--secondary);
@@ -26,26 +26,28 @@
 }
 :root {
   font-family: var(--font-sans);
-  --background: #fafafa;
+  --background: #fff;
   --surface: #fff;
-  --foreground: #202124;
-  --muted: #626770;
-  --border: #e2e4e8;
-  --secondary: #f2f3f5;
-  --primary: #2563eb;
-  --preview-bg: #f5f6f8;
+  --foreground: #171717;
+  --muted: #666;
+  --border: #e5e5e5;
+  --secondary: #f5f5f5;
+  --primary: #171717;
+  --primary-foreground: #fff;
+  --preview-bg: #f7f7f7;
   --radius: 12px;
   color-scheme: light;
 }
 :root.dark {
-  --background: #111315;
-  --surface: #181b1e;
-  --foreground: #eceef1;
-  --muted: #a2a8b1;
-  --border: #30353b;
-  --secondary: #252a30;
-  --primary: #3c78f0;
-  --preview-bg: #131619;
+  --background: #0a0a0a;
+  --surface: #111;
+  --foreground: #ededed;
+  --muted: #a1a1a1;
+  --border: #292929;
+  --secondary: #1a1a1a;
+  --primary: #ededed;
+  --primary-foreground: #0a0a0a;
+  --preview-bg: #0f0f0f;
   color-scheme: dark;
 }
 * {
@@ -84,7 +86,7 @@ a {
   text-decoration: none;
 }
 ::selection {
-  background: #2563eb33;
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
 }
 * {
   scrollbar-width: thin;
@@ -261,7 +263,7 @@ a:focus-visible {
   border-color: #49515c;
 }
 .dropzone.dragging {
-  background: #2563eb12;
+  background: var(--secondary);
   border-color: var(--primary);
 }
 .upload-symbol {
@@ -347,7 +349,7 @@ kbd {
   height: 43px !important;
   font-size: 12px !important;
   background: var(--primary) !important;
-  color: #fff !important;
+  color: var(--primary-foreground) !important;
 }
 .upload-submit > svg:last-child {
   margin-left: auto;
@@ -1399,4 +1401,165 @@ progress::-webkit-progress-value {
 .annotation-stage canvas:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 3px;
+}
+
+/* Focused upload surface: task first, monochrome, no navigation chrome. */
+.focused-main {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 0;
+}
+.focused-workspace {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  gap: 20px;
+}
+.focused-workspace .upload-panel {
+  padding: 28px;
+  border-radius: 14px;
+}
+.focused-workspace .panel-heading h1 {
+  font-size: 22px;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+  margin: 0;
+}
+.focused-workspace .dropzone {
+  position: relative;
+  min-height: 260px;
+  border-color: var(--border);
+  background: var(--background);
+}
+.dropzone-target {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.dropzone-target:hover {
+  background: color-mix(in srgb, var(--foreground) 2%, transparent);
+}
+.picker-actions,
+.selected-actions,
+.selected-file {
+  position: relative;
+  z-index: 2;
+}
+.focused-workspace .dropzone > p {
+  font-size: 13px;
+}
+.focused-workspace .dropzone h3 {
+  font-size: 18px;
+}
+.focused-workspace .upload-symbol {
+  color: var(--foreground);
+  margin-bottom: 18px;
+}
+.focused-workspace .picker-actions button {
+  height: 40px;
+  font-size: 13px;
+}
+.lifetime-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.lifetime-heading label {
+  margin: 0;
+  font-size: 13px;
+}
+.lifetime-heading .theme-switch button {
+  width: 30px;
+  height: 30px;
+}
+.focused-workspace .field select {
+  font-size: 14px;
+  height: 44px;
+}
+.focused-workspace .field > p {
+  font-size: 11px;
+}
+.focused-workspace .upload-submit {
+  font-size: 14px !important;
+  height: 44px !important;
+  margin-top: 22px;
+}
+.focused-workspace .result-panel {
+  min-height: 0;
+}
+.focused-workspace .empty-result {
+  min-height: 150px;
+  padding: 28px;
+}
+.focused-workspace .has-file {
+  min-height: 150px;
+}
+.focused-workspace .upload-note {
+  font-size: 11px;
+}
+.share-page,
+.guide {
+  padding-top: 24px;
+}
+@media (max-width: 700px) {
+  .focused-main {
+    padding: 24px 0;
+    align-items: flex-start;
+  }
+  .focused-workspace .upload-panel {
+    padding: 20px;
+  }
+  .focused-workspace .dropzone {
+    min-height: 240px;
+  }
+  .focused-workspace .has-file {
+    min-height: 150px;
+  }
+  .focused-workspace .field select {
+    font-size: 16px;
+  }
+  .focused-workspace .picker-actions button {
+    height: 44px;
+  }
+  .focused-workspace .upload-submit {
+    height: 46px !important;
+  }
+}
+
+.lifetime-select {
+  position: relative;
+}
+.focused-workspace .lifetime-select select {
+  appearance: none;
+  line-height: 1.4;
+  padding: 10px 36px 10px 12px;
+  height: 44px;
+}
+.lifetime-select > svg {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+}
+.focused-workspace .deleted-note {
+  justify-content: center;
+  font-size: 12px;
+  margin: 16px 0 0;
+  color: var(--foreground);
+}
+@media (max-width: 700px) {
+  .focused-workspace .link-field input {
+    font-size: 16px;
+  }
 }

@@ -289,7 +289,7 @@ export default function AnnotationEditor({
       }}
     >
       <DialogContent className="annotation-dialog">
-        <DialogTitle>Make your point.</DialogTitle>
+        <DialogTitle>Edit image</DialogTitle>
         <DialogDescription>
           Add a little context before sharing. Edits stay in your browser until
           you upload.

@@ -9,9 +9,15 @@ test("file picker, safe text preview, themes, clipboard paste and drag/drop rese
 }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Files for the next step." }),
+    page.getByRole("heading", { name: "Share a file" }),
   ).toBeVisible();
-  await page.getByLabel("Choose a file to share").setInputFiles(text);
+  await expect(page.locator("header, footer")).toHaveCount(0);
+  await expect(page.locator(".result-panel")).toHaveCount(0);
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page
+    .getByRole("button", { name: "Click to choose a file", exact: true })
+    .click();
+  await (await chooserPromise).setFiles(text);
   await expect(page.locator("pre")).toContainText(
     "<script>untrusted()</script>",
   );
@@ -73,7 +79,7 @@ test("annotation exports a flattened image and undo/redo work", async ({
   await page
     .getByLabel("Choose a file to share")
     .setInputFiles({ name: "image.png", mimeType: "image/png", buffer: png });
-  await page.getByRole("button", { name: "Annotate", exact: true }).click();
+  await page.getByRole("button", { name: "Edit image", exact: true }).click();
   const canvas = page.getByLabel("Image annotation canvas");
   await expect(canvas).toBeVisible();
   const box = await canvas.boundingBox();

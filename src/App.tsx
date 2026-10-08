@@ -20,7 +20,7 @@ import {
   X,
   Loader2,
   AlertCircle,
-  ChevronRight,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import Preview, { FileIcon, localKind } from "./components/Preview";
@@ -204,33 +204,6 @@ function useNow() {
     return () => clearInterval(id);
   }, []);
   return now;
-}
-function Header() {
-  return (
-    <header className="site-header">
-      <a className="brand" href="/" aria-label="Posthook home">
-        <span className="brand-mark">
-          <ArrowUpRight size={22} />
-        </span>
-        posthook<span className="brand-period">.</span>
-      </a>
-      <nav>
-        <a href="/guide" className="docs-link">
-          API & CLI
-          <ArrowUpRight size={14} />
-        </a>
-        <Theme />
-      </nav>
-    </header>
-  );
-}
-function Footer() {
-  return (
-    <footer className="site-footer">
-      <span>Small files. Shared context.</span>
-      <span>Anonymous · Temporary · Up to 10 MiB</span>
-    </footer>
-  );
 }
 function Unavailable() {
   return (
@@ -540,30 +513,11 @@ function UploadPage() {
   }
   const busy = status === "uploading" || status === "processing";
   return (
-    <main>
-      <section className="intro">
-        <div>
-          <h1>
-            Files for the next step<span>.</span>
-          </h1>
-          <p>
-            A screenshot for your AI. A report for your team.
-            <br className="desktop-break" /> One link, just long enough.
-          </p>
-        </div>
-        <div className="intro-note">
-          <ShieldCheck size={17} />
-          <span>
-            No account.
-            <br />
-            No permanent footprint.
-          </span>
-        </div>
-      </section>
-      <div className="workspace">
+    <main className="focused-main">
+      <div className="workspace focused-workspace">
         <section className="upload-panel" aria-labelledby="upload-heading">
           <div className="panel-heading">
-            <h2 id="upload-heading">Create a share</h2>
+            <h1 id="upload-heading">Share a file</h1>
             <span className="limit-label">10 MiB max</span>
           </div>
           <input
@@ -594,6 +548,12 @@ function UploadPage() {
               if (next) choose(next);
             }}
           >
+            <button
+              type="button"
+              className="dropzone-target"
+              aria-label="Click to choose a file"
+              onClick={() => input.current?.click()}
+            />
             {file ? (
               <>
                 <div className="selected-file">
@@ -625,7 +585,7 @@ function UploadPage() {
                       onClick={() => setAnnotating(true)}
                     >
                       <Pencil size={15} />
-                      Annotate
+                      Edit image
                     </Button>
                   )}
                 </div>
@@ -635,8 +595,8 @@ function UploadPage() {
                 <div className="upload-symbol">
                   <Upload size={28} strokeWidth={1.4} />
                 </div>
-                <h3>Drop something here.</h3>
-                <p>Any file. An image, a document, a little context.</p>
+                <h3>Drop your file here</h3>
+                <p>Click to upload or paste from your clipboard.</p>
                 <div className="picker-actions">
                   <Button onClick={() => input.current?.click()}>
                     <Plus size={16} />
@@ -654,38 +614,30 @@ function UploadPage() {
             )}
           </div>
           <div className="field">
-            <label htmlFor="ttl">
-              <Clock3 size={15} />
-              Link lifetime
-            </label>
-            <select
-              id="ttl"
-              value={ttl}
-              disabled={busy}
-              onChange={(e) => setTtl(e.target.value)}
-            >
-              {TTL_OPTIONS.map((x) => (
-                <option key={x.value} value={x.value}>
-                  {x.label}
-                  {x.value === "1h" ? " · default" : ""}
-                </option>
-              ))}
-            </select>
+            <div className="lifetime-heading">
+              <label htmlFor="ttl">
+                <Clock3 size={15} />
+                Expire after
+              </label>
+              <Theme />
+            </div>
+            <div className="lifetime-select">
+              <select
+                id="ttl"
+                value={ttl}
+                disabled={busy}
+                onChange={(e) => setTtl(e.target.value)}
+              >
+                {TTL_OPTIONS.map((x) => (
+                  <option key={x.value} value={x.value}>
+                    {x.label}
+                    {x.value === "1h" ? " · default" : ""}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={16} aria-hidden="true" />
+            </div>
             <p>Automatically expires. You can delete it sooner.</p>
-          </div>
-          <div className="field">
-            <label htmlFor="description">
-              Image / File Description<span>Optional</span>
-            </label>
-            <textarea
-              id="description"
-              value={description}
-              disabled={busy}
-              rows={2}
-              placeholder="What should the person or agent look for?"
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={512}
-            />
           </div>
           {busy && (
             <div className="progress-area" aria-live="polite">
@@ -725,156 +677,112 @@ function UploadPage() {
             {busy ? "Creating your link…" : "Create share link"}{" "}
             {!busy && <ArrowRight size={17} />}
           </Button>
+          {status === "deleted" && (
+            <p className="deleted-note" role="status">
+              <Check size={16} />
+              Share deleted. Choose another file.
+            </p>
+          )}
           <p className="upload-note">
             Public uploads. Anyone with your link can access the file.
           </p>
         </section>
-        <section
-          className={`result-panel ${result ? "populated" : ""}`}
-          aria-labelledby="result-heading"
-        >
-          <div className="panel-heading">
-            <h2 id="result-heading">
-              {result
-                ? "Your handoff is ready"
-                : file
-                  ? "A look before you share"
-                  : "The other end of the link"}
-            </h2>
-            {result ? (
-              <span className="status-pill">
-                <span />
-                Live share
-              </span>
-            ) : (
-              <span className="preview-label">Preview</span>
-            )}
-          </div>
-          {expired ? (
-            <Unavailable />
-          ) : result ? (
-            <>
-              <div className="result-file-header">
-                <FileIcon kind={result.previewKind} size={20} />
-                <strong>{result.filename}</strong>
-                <span>{formatBytes(result.size)}</span>
-              </div>
-              <Preview
-                kind={result.previewKind}
-                url={result.rawUrl}
-                name={result.filename}
-                size={result.size}
-              />
-              <FileMeta share={result} now={now} />
-              <Links share={result} />
-              <div className="result-actions">
-                <Button asChild variant="outline">
-                  <a href={`${result.rawUrl}?download=1`}>
-                    <Download size={16} />
-                    Download
-                  </a>
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="delete-button"
-                  disabled={deleting}
-                  onClick={remove}
-                >
-                  {deleting ? (
-                    <Loader2 className="spin" size={16} />
-                  ) : (
-                    <Trash2 size={16} />
-                  )}
-                  Delete share
-                </Button>
-                <Button variant="ghost" onClick={reset}>
-                  <Plus size={16} />
-                  New share
-                </Button>
-              </div>
-              <p className="fine-print capability-note">
-                Only this tab has the deletion capability. Keep it open if you
-                may want to delete early.
-              </p>
-            </>
-          ) : file ? (
-            <>
-              <div className="result-file-header">
-                <FileIcon kind={kind} size={20} />
-                <strong>{file.name}</strong>
-                <span>{formatBytes(file.size)}</span>
-              </div>
-              <Preview
-                kind={kind}
-                url={url}
-                localFile={file}
-                name={file.name}
-                size={file.size}
-              />
-              <div className="before-share-note">
-                <ShieldCheck size={16} />
-                <p>
-                  Your file is still on your device.
-                  <br />
-                  Create a share link when you’re ready.
-                </p>
-              </div>
-            </>
-          ) : (
-            <div className="empty-result">
-              <div className="handoff-visual" aria-hidden="true">
-                <div className="visual-file">
+        {(file || result) && (
+          <section
+            className={`result-panel ${result ? "populated" : ""}`}
+            aria-labelledby="result-heading"
+          >
+            <div className="panel-heading">
+              <h2 id="result-heading">
+                {result
+                  ? "Your handoff is ready"
+                  : file
+                    ? "A look before you share"
+                    : "The other end of the link"}
+              </h2>
+              {result ? (
+                <span className="status-pill">
                   <span />
-                  <span />
-                  <span />
-                </div>
-                <div className="visual-connector">
-                  <span />
-                  <ArrowRight size={18} />
-                  <span />
-                </div>
-                <div className="visual-link">
-                  <Link2 size={23} />
-                </div>
-              </div>
-              <h3>A file becomes a conversation.</h3>
-              <p>
-                Your preview, share links, and copy-ready
-                <br className="desktop-break" /> AI prompts will appear here.
-              </p>
-              <div className="workflow-example">
-                <Terminal size={16} />
-                <code>posthook screenshot.png --ttl 1h</code>
-              </div>
-              {status === "deleted" && (
-                <p className="deleted-note" role="status">
-                  <Check size={16} />
-                  Share deleted. Start a new handoff.
-                </p>
+                  Live share
+                </span>
+              ) : (
+                <span className="preview-label">Preview</span>
               )}
             </div>
-          )}
-        </section>
+            {expired ? (
+              <Unavailable />
+            ) : result ? (
+              <>
+                <div className="result-file-header">
+                  <FileIcon kind={result.previewKind} size={20} />
+                  <strong>{result.filename}</strong>
+                  <span>{formatBytes(result.size)}</span>
+                </div>
+                <Preview
+                  kind={result.previewKind}
+                  url={result.rawUrl}
+                  name={result.filename}
+                  size={result.size}
+                />
+                <FileMeta share={result} now={now} />
+                <Links share={result} />
+                <div className="result-actions">
+                  <Button asChild variant="outline">
+                    <a href={`${result.rawUrl}?download=1`}>
+                      <Download size={16} />
+                      Download
+                    </a>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    className="delete-button"
+                    disabled={deleting}
+                    onClick={remove}
+                  >
+                    {deleting ? (
+                      <Loader2 className="spin" size={16} />
+                    ) : (
+                      <Trash2 size={16} />
+                    )}
+                    Delete share
+                  </Button>
+                  <Button variant="ghost" onClick={reset}>
+                    <Plus size={16} />
+                    New share
+                  </Button>
+                </div>
+                <p className="fine-print capability-note">
+                  Only this tab has the deletion capability. Keep it open if you
+                  may want to delete early.
+                </p>
+              </>
+            ) : file ? (
+              <>
+                <div className="result-file-header">
+                  <FileIcon kind={kind} size={20} />
+                  <strong>{file.name}</strong>
+                  <span>{formatBytes(file.size)}</span>
+                </div>
+                <Preview
+                  kind={kind}
+                  url={url}
+                  localFile={file}
+                  name={file.name}
+                  size={file.size}
+                />
+                <div className="before-share-note">
+                  <ShieldCheck size={16} />
+                  <p>
+                    Your file is still on your device.
+                    <br />
+                    Create a share link when you’re ready.
+                  </p>
+                </div>
+              </>
+            ) : null}
+          </section>
+        )}
       </div>
-      <section className="how-it-works">
-        <div>
-          <Upload size={17} />
-          <span>Upload anything</span>
-          <small>Images, code, documents & more</small>
-        </div>
-        <ChevronRight size={15} />
-        <div>
-          <Link2 size={17} />
-          <span>Share one link</span>
-          <small>Made for humans and agents</small>
-        </div>
-        <ChevronRight size={15} />
-        <div>
-          <Clock3 size={17} />
-          <span>Let it expire</span>
-          <small>From 15 minutes to 7 days</small>
-        </div>
-      </section>
       {annotating && file && (
         <Suspense
           fallback={<div className="loading">Loading annotation tools…</div>}
@@ -978,7 +886,6 @@ export default function App() {
     token = path.startsWith("/s/") ? path.slice(3) : null;
   return (
     <div className="app-shell">
-      <Header />
       {path === "/guide" ? (
         <Guide />
       ) : token ? (
@@ -988,7 +895,6 @@ export default function App() {
       ) : (
         <Unavailable />
       )}
-      <Footer />
     </div>
   );
 }

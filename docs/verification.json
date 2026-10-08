@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-10-08T16:26:47.428006+00:00",
+  "verifiedAt": "2026-10-08T16:58:44.713417+00:00",
   "unitTests": 8,
   "workerdRuntime": "passed",
   "responsiveBrowsers": [
@@ -123,7 +123,7 @@
     ]
   },
   "liveBrowser": {
-    "at": "2026-10-08T16:02:59.378Z",
+    "at": "2026-10-08T16:58:28.589Z",
     "devices": [
       "Desktop Chromium",
       "iPhone WebKit emulation",
@@ -171,5 +171,27 @@
     "disposition": "ship",
     "scope": "All three material fixes scored resolved"
   },
-  "activeExtensionMasqueradesRejected": true
+  "activeExtensionMasqueradesRejected": true,
+  "focusedUIRedesign": {
+    "at": "2026-10-08T16:54:18.812734+00:00",
+    "endpoint": "http://localhost:4000",
+    "browserTestsPassed": 9,
+    "noHeaderOrFooter": true,
+    "fullDropAreaFilePicker": true,
+    "previewRevealedOnSelection": true,
+    "imageEditorBeforeUpload": true,
+    "captureOverflow": false,
+    "screenshots": [
+      "desktop light",
+      "desktop dark",
+      "iPhone WebKit",
+      "Android Chromium"
+    ],
+    "workerVersion": "018e50b6-caf8-4788-bf0c-80cf1d1bdc1d",
+    "review": {
+      "disposition": "ship",
+      "scope": "Reviewed initial focused uploader captures and source; the sole documentation finding was scored resolved."
+    },
+    "productionWorkflowPassed": true
+  }
 }

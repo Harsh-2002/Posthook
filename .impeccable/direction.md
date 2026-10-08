@@ -1,13 +1,13 @@
 # Posthook direction contract
 
-Mode: Operate. Build path: code. The user's pinned neutral developer-tool brief is authoritative. Direction seed previously run: `5c82d6c5`, assignment 3; pinned layout and palette override its material suggestions. No generated comp or independent FORM seed was approved; this records the implemented brief without claiming an unseen comp.
+Mode: Operate. Build path: code. The user's latest pinned brief replaces the earlier split layout and blue accent: a focused upload screen without a header or footer, interpreted as a Vercel-inspired monochrome theme. No approved comp or separate FORM seed is claimed. Direction roll 7618f270 was recorded during the finish handoff after implementation, not before the build. Its assigned index was 5. The explicit user brief pins the surface topology (one focused upload section, no header or footer) and monochrome Vercel-inspired visual world; these take precedence under the seed’s “A user- or brief-pinned decision beats the roll, always” rule. This late record is procedural documentation, not evidence of a pre-build roll or a user-selected alternative.
 
-1. World: precise neutral surfaces, subtle borders, self-hosted Plus Jakarta Sans Variable, one blue accent. Controls carry the work; branding stays restrained.
-2. First viewport: desktop upload panel at left, share/preview at right. Mobile stacks upload before preview, with touch-sized primary actions and no horizontal scroll.
-3. Visitor path: select, optionally annotate and describe, upload, then copy the raw link for an agent or the preview link for a human. A new file resets prior share state.
-4. Signature interaction: local image annotation becomes an ordinary flattened file before upload. Public share pages remain read-only. Pointer, touch, and keyboard input cover annotation creation; undo/redo never edits a shared object.
-5. Motion and cross-surface reach: subtle border/background transitions and a visible processing spinner explain state. Reduced-motion removes animation. Share pages use the same type, palette, buttons, and file-preview vocabulary.
+1. World: white and black surfaces, grayscale typography and fine borders, self-hosted Plus Jakarta Sans Variable. No general-purpose colored accent.
+2. First viewport: one centered upload panel on desktop, full-width with comfortable margins on mobile. Only file selection, expiration, appearance controls and the upload action are visible initially. No navigation chrome, marketing hero, description field or empty preview panel.
+3. Visitor path: drop, click or paste a file; choose lifetime; optionally edit an image; create and copy a link. Selecting a file reveals its preview below the upload panel. Deletion returns to a compact upload view with confirmation.
+4. Signature interaction: Edit image opens focused annotation tools before upload. Pointer, touch and keyboard marks are flattened locally. Public share pages stay read-only.
+5. Motion and cross-surface reach: restrained state transitions and a processing spinner. Reduced-motion removes animation. Share pages and annotation dialogs inherit the monochrome controls.
 
 ## Quality bar
 
-Desktop and mobile must show intentional alignment and readable state labels. Light/dark modes retain contrast. Every file-selection and copy/delete action works repeatedly. Annotation export is verified as a file. Invalid or expired shares have a dedicated view without file fetching. The app must perform real uploads and direct R2 downloads; device verification is browser emulation rather than a claim of physical-device testing.
+The uploader fits mobile without overflow or clipped lifetime text. Choosing, paste, drop, editing, copying and deleting work repeatedly. Native selection remains keyboard accessible. Light and dark controls retain readable contrast. API/CLI sharing, private capabilities and expiration are preserved.
