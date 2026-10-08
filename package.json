@@ -1,0 +1,57 @@
+{
+  "name": "posthook",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "wrangler dev --config wrangler.jsonc --port 8787",
+    "build": "tsc --noEmit && node scripts/pack-cli.mjs && vite build",
+    "test": "node --test tests/*.test.ts",
+    "test:runtime": "node scripts/runtime-test.mjs",
+    "test:browser": "playwright test",
+    "check": "tsc --noEmit",
+    "deploy": "npm run build && cf deploy --provision=false",
+    "test:live": "node scripts/live-smoke.mjs",
+    "test:live-browser": "npm run test:fixtures && node scripts/live-browser.mjs",
+    "test:fixtures": "node scripts/fixtures.mjs",
+    "test:formats": "npm run test:fixtures && node scripts/live-formats.mjs"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
+    "@radix-ui/react-dialog": "^1.2.0",
+    "@radix-ui/react-slot": "^1.4.0",
+    "aws4fetch": "^1.0.20",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cn": "^0.4.0",
+    "hono": "^4.13.13",
+    "lucide-react": "^1.53.0",
+    "radix-ui": "^1.7.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tailwind-merge": "^3.7.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261008.1",
+    "@playwright/test": "^1.64.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^26.6.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "cf": "^1.0.0-beta.13",
+    "esbuild": "^0.28.2",
+    "miniflare": "^5.20261006.0-alpha",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4",
+    "wrangler": "^4.148.0"
+  },
+  "overrides": {
+    "sharp": "^0.35.5"
+  }
+}

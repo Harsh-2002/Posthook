@@ -1,0 +1,1 @@
+[{"id":"Posthook eight-day fallback","enabled":true,"conditions":{"prefix":""},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":691200}},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":604800}}}]

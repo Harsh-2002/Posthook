@@ -1,0 +1,174 @@
+{
+  "verifiedAt": "2026-10-08T16:18:37.127358+00:00",
+  "unitTests": 8,
+  "workerdRuntime": "passed",
+  "responsiveBrowsers": [
+    "Desktop Chromium",
+    "Android Chromium emulation",
+    "iPhone WebKit emulation"
+  ],
+  "liveAPI": {
+    "origin": "https://posthook.dev",
+    "at": "2026-10-08T15:58:20.012Z",
+    "results": [
+      {
+        "filename": "image.png",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "audio.wav",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "video.mp4",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "report.pdf",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "file.docx",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "source.py",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "data.json",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "output.log",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "file.zip",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "anything.bin",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "active.html",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "active.svg",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      },
+      {
+        "filename": "limit.bin",
+        "upload": true,
+        "directR2": true,
+        "range": true,
+        "delete": true
+      }
+    ],
+    "oversizeRejected": true,
+    "emptyRejected": true
+  },
+  "liveFormats": {
+    "at": "2026-10-08T16:09:11.889Z",
+    "checks": [
+      "image.png",
+      "image.jpg",
+      "image.webp",
+      "image.gif",
+      "image.avif",
+      "audio.wav",
+      "audio.mp3",
+      "audio.ogg",
+      "audio.m4a",
+      "video.mp4",
+      "video.webm"
+    ]
+  },
+  "liveBrowser": {
+    "at": "2026-10-08T16:02:59.378Z",
+    "devices": [
+      "Desktop Chromium",
+      "iPhone WebKit emulation",
+      "Android Chromium emulation"
+    ],
+    "humanUploadAgentDownload": true,
+    "agentUploadHumanPlayback": true,
+    "copyRepeated": true,
+    "videoPlayback": true
+  },
+  "liveBoundaries": {
+    "at": "2026-10-08T16:10:53.659Z",
+    "presignedExpired403": true,
+    "shareExpired404": true,
+    "cronDeleted": true,
+    "indexRemoved": true
+  },
+  "clients": {
+    "installedCLI": true,
+    "rawOnly": true,
+    "curlFollowRedirect": true,
+    "chunkedNoContentLength": true
+  },
+  "liveTail": {
+    "successful": 30,
+    "exceptions": 0
+  },
+  "limitations": [
+    "Physical mobile devices were not tested",
+    "Lifecycle policy configuration verified; eight-day elapsed deletion was not awaited",
+    "No load/abuse test"
+  ],
+  "escapedRemoteTextPreview": {
+    "passed": true,
+    "limitBytes": 65536
+  },
+  "responsiveBrowserTests": {
+    "count": 9,
+    "passed": 9,
+    "includesKeyboardDrawing": true,
+    "endpoint": "https://posthook.dev"
+  },
+  "testStorageCleaned": true,
+  "designReview": {
+    "disposition": "ship",
+    "scope": "All three material fixes scored resolved"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@harsh-2002/posthook",
+  "version": "1.0.0",
+  "type": "module",
+  "bin": {
+    "posthook": "index.mjs"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "index.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "MIT"
+}

@@ -1,0 +1,1 @@
+[{"allowed":{"origins":["*"],"methods":["GET","HEAD"],"headers":["Range","Content-Type"]},"exposeHeaders":["Content-Length","Content-Range","Accept-Ranges","Content-Type","Content-Disposition"],"maxAgeSeconds":300}]
