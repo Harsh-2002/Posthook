@@ -20,7 +20,7 @@ type Listener = (event: StreamEvent) => void;
 
 class StreamStore {
 	status = $state<StreamStatus>('idle');
-	lastEventAt = $state<number | null>(null);
+	private connectedOnce = false;
 	private source: EventSource | null = null;
 	private listeners = new Set<Listener>();
 	private refs = 0;
@@ -63,7 +63,7 @@ class StreamStore {
 			this.status = 'offline';
 			return;
 		}
-		this.status = this.lastEventAt ? 'reconnecting' : 'connecting';
+		this.status = this.connectedOnce ? 'reconnecting' : 'connecting';
 		const es = new EventSource('/api/v1/stream');
 		this.source = es;
 
@@ -79,7 +79,7 @@ class StreamStore {
 			}
 			const event: StreamEvent = { type, data, id: msg.lastEventId || '', at: Date.now() };
 			this.status = 'live';
-			this.lastEventAt = event.at;
+			this.connectedOnce = true;
 			this.retryDelay = 1000;
 			for (const listener of [...this.listeners]) listener(event);
 		};
@@ -94,7 +94,10 @@ class StreamStore {
 			es.addEventListener(name, dispatch(name));
 		}
 		es.onopen = () => {
-			if (this.source === es) this.status = 'live';
+			if (this.source === es) {
+				this.status = 'live';
+				this.connectedOnce = true;
+			}
 		};
 		es.onerror = () => {
 			if (this.source !== es) return;

@@ -2,8 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, errorMessage } from '#lib/api/client.ts';
-	import { formatClock, hostOf } from '#lib/format.ts';
-	import { prefs } from '#lib/stores/prefs.svelte.ts';
+	import { hostOf } from '#lib/format.ts';
 	import {
 		stream,
 		streamStatusLabel,
@@ -167,23 +166,14 @@
 <div class="page">
 	<PageHeader title="Deliveries" description="Every outbound delivery and its retries.">
 		{#snippet meta()}
-			<p class="small muted row">
-				{#if stream.status === 'reconnecting' || stream.status === 'offline'}
+			{#if stream.status === 'reconnecting' || stream.status === 'offline'}
+				<p class="small muted row">
 					<span class="chip chip-warning">
 						<Icon name="refresh" size={13} />
 						{streamStatusLabel(stream.status)}
 					</span>
-				{:else if stream.lastEventAt}
-					<span class="dot" class:off={stream.status !== 'live'}></span>
-					{stream.status === 'live' ? 'Live' : streamStatusLabel(stream.status)} · updated {formatClock(
-						stream.lastEventAt,
-						prefs.timestampDisplay
-					)}
-				{:else}
-					<span class="dot" class:off={stream.status !== 'live'}></span>
-					{streamStatusLabel(stream.status)}
-				{/if}
-			</p>
+				</p>
+			{/if}
 		{/snippet}
 	</PageHeader>
 

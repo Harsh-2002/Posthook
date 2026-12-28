@@ -3,7 +3,6 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { api, errorMessage } from '../api/client.ts';
-	import { formatClock } from '../format.ts';
 	import { prefs } from '../stores/prefs.svelte.ts';
 	import {
 		stream,
@@ -43,8 +42,6 @@
 	let pageError = $state<string | null>(null);
 	let loadMoreBusy = $state(false);
 	let loadMoreError = $state<string | null>(null);
-	let livePaused = $state(false);
-	let buffered = $state.raw<EventSummary[]>([]);
 	let flashIds = $state<Record<string, boolean>>({});
 	let selected = $state<Record<string, boolean>>({});
 	let selectAllEl = $state<HTMLInputElement>();
@@ -109,7 +106,6 @@
 			if (myGen !== gen) return;
 			events = res.data;
 			nextCursor = res.next_cursor;
-			buffered = [];
 		} catch (err) {
 			if (myGen !== gen) return;
 			pageError = errorMessage(err);
@@ -156,7 +152,7 @@
 	}
 
 	function mergeFetched(res: { data: EventSummary[] }) {
-		const known = new Set([...events.map((e) => e.id), ...buffered.map((e) => e.id)]);
+		const known = new Set(events.map((e) => e.id));
 		const updatedById = new Map(res.data.map((e) => [e.id, e]));
 		const nextExisting = events.map((e) => updatedById.get(e.id) ?? e);
 		const fresh = res.data.filter((e) => !known.has(e.id));
@@ -164,12 +160,8 @@
 			events = nextExisting;
 			return;
 		}
-		if (livePaused) {
-			buffered = [...fresh, ...buffered].slice(0, 200);
-		} else {
-			markFlash(fresh.map((e) => e.id));
-			events = [...fresh, ...nextExisting].slice(0, 200);
-		}
+		markFlash(fresh.map((e) => e.id));
+		events = [...fresh, ...nextExisting].slice(0, 200);
 	}
 
 	async function syncFromApi() {
@@ -193,14 +185,9 @@
 				return;
 			}
 			if (ev.endpoint_id !== endpointId || !matchesFilters(ev)) return;
-			const known = new Set([...events.map((e) => e.id), ...buffered.map((e) => e.id)]);
-			if (known.has(ev.id)) return;
-			if (livePaused) {
-				buffered = [ev, ...buffered].slice(0, 200);
-			} else {
-				markFlash([ev.id]);
-				events = [ev, ...events].slice(0, 200);
-			}
+			if (events.some((e) => e.id === ev.id)) return;
+			markFlash([ev.id]);
+			events = [ev, ...events].slice(0, 200);
 			oncounts?.();
 			return;
 		}
@@ -230,7 +217,6 @@
 		void q;
 		selected = {};
 		statusMessage = null;
-		buffered = [];
 		let active = true;
 		let stopStream: (() => void) | null = null;
 		void loadFirst(true).then(() => {
@@ -275,20 +261,6 @@
 		if (activeEventId) lastActiveId = activeEventId;
 		void firstUrlRun;
 	});
-
-	function toggleLive() {
-		if (livePaused) {
-			livePaused = false;
-			if (buffered.length > 0) {
-				markFlash(buffered.map((e) => e.id));
-				const seen = new Set(buffered.map((e) => e.id));
-				events = [...buffered, ...events.filter((e) => !seen.has(e.id))].slice(0, 200);
-				buffered = [];
-			}
-		} else {
-			livePaused = true;
-		}
-	}
 
 	function clearFilters() {
 		qInput = '';
@@ -448,9 +420,6 @@
 			event.preventDefault();
 			if (selectedIds.length === 0 && rowId) selected = { [rowId]: true };
 			bulkOpen = true;
-		} else if (key === 'p') {
-			event.preventDefault();
-			toggleLive();
 		}
 	}
 </script>
@@ -527,35 +496,16 @@
 			{:else}
 				Showing {showingCount}
 				{events.length === 1 && !nextCursor ? 'event' : 'events'}
-				{#if stream.lastEventAt}
-					· updated {formatClock(stream.lastEventAt, prefs.timestampDisplay)}
-				{/if}
 			{/if}
 		</p>
-		<div class="row">
-			{#if (stream.status === 'reconnecting' || stream.status === 'offline') && !livePaused}
+		{#if stream.status === 'reconnecting' || stream.status === 'offline'}
+			<div class="row">
 				<span class="chip chip-warning">
 					<Icon name="refresh" size={13} />
 					{streamStatusLabel(stream.status)}
 				</span>
-			{/if}
-			<button
-				type="button"
-				class="btn btn-secondary btn-sm live-toggle"
-				aria-pressed={!livePaused}
-				aria-label="Live updates"
-				onclick={toggleLive}
-			>
-				<span class="dot" class:off={livePaused}></span>
-				{livePaused ? 'Paused' : 'Live'}
-			</button>
-			{#if livePaused}
-				<span class="small mono num">{buffered.length} new</span>
-				<Button variant="primary" size="sm" onclick={toggleLive}>
-					Resume{buffered.length > 0 ? ` · ${buffered.length} new` : ''}
-				</Button>
-			{/if}
-		</div>
+			</div>
+		{/if}
 	</div>
 
 	{#if selectedIds.length > 0}
@@ -589,7 +539,7 @@
 				</div>
 			{/each}
 		</div>
-	{:else if events.length === 0 && buffered.length === 0}
+	{:else if events.length === 0}
 		<div class="panel">
 			{#if filtersActive}
 				<EmptyState icon="search" title="No events match these filters.">
@@ -631,14 +581,6 @@
 
 		<div class="workspace" class:split={isWide && !!activeEventId}>
 			<div class="list-pane">
-				{#if buffered.length > 0 && livePaused}
-					<button type="button" class="new-banner" onclick={toggleLive}>
-						<Icon name="arrow-up" size={14} />
-						{buffered.length} new {buffered.length === 1 ? 'event' : 'events'} while paused — resume to
-						load
-					</button>
-				{/if}
-
 				<!-- Desktop table -->
 				<div class="table-wrap hide-until-wide">
 					<table class="data events-table">
@@ -835,14 +777,6 @@
 		flex-wrap: wrap;
 	}
 
-	.live-toggle[aria-pressed='true'] .dot {
-		background: var(--color-accent);
-	}
-
-	.live-toggle[aria-pressed='false'] .dot {
-		background: var(--color-ink-soft);
-	}
-
 	.bulk-bar {
 		display: flex;
 		align-items: center;
@@ -933,21 +867,6 @@
 	.card-path {
 		color: var(--color-ink);
 		text-decoration: none;
-	}
-
-	.new-banner {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: var(--space-2);
-		min-height: var(--control-md);
-		padding: 0 var(--space-3);
-		background: var(--color-accent-soft);
-		border: 1px solid var(--color-hairline);
-		border-radius: var(--radius-control);
-		color: var(--color-accent-soft-ink);
-		font-size: var(--text-sm);
-		font-weight: var(--weight-medium);
 	}
 
 	.load-more {

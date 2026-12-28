@@ -61,7 +61,7 @@ Operators work from a desktop browser, tablet, or phone/PWA installed shell, and
 
 1. **Receipts, not dashboards.** Show real events, deliveries, attempts, and queue state; no invented scores or fake telemetry.
 2. **The event is the atom.** Every request is stored once and can be inspected, matched, transformed, fanned out, replayed, or expired.
-3. **Live by default, quiet by design.** SSE updates stream in without moving the interface under the operator; paused views buffer.
+3. **Live by default, quiet by design.** SSE updates stream in without moving the interface under the operator; there is no polling and no manual pause control.
 4. **Every failure is recoverable or explained.** Errors state what happened and what to do next; retry, replay, and dead letters are first-class.
 5. **Secrets are write-only.** Signing secrets and API keys are shown once and never stored client-side or echoed again.
 6. **Payloads are data, never code.** Request content and destination URLs render as text only.
@@ -91,7 +91,7 @@ Operators work from a desktop browser, tablet, or phone/PWA installed shell, and
 
 1. **Receipts, not dashboards.** Show real events, real deliveries, real attempts, and real queue state. No invented health scores, no decorative metric tiles, no fake telemetry.
 2. **The event is the atom.** Every request is stored once, then inspected, matched, transformed, fanned out, replayed, or expired by retention. The inspector is the most-used screen in the product.
-3. **Live by default, quiet by design.** New events and delivery updates stream in over SSE, but the interface never moves under the operator's hands. Updates buffer while paused or while reading; nothing auto-reloads mid-work.
+3. **Live by default, quiet by design.** New events and delivery updates stream in over SSE, but the interface never moves under the operator's hands. There is no polling and no pause/resume control; reconnects refetch and dedupe by ID.
 4. **Every failure is recoverable or explained.** Delivery errors say what happened and what to do next. Retry, replay, and dead letters are first-class; nothing silently disappears.
 5. **Secrets are write-only.** Signing secrets and API keys are shown once at generation, never prefilled or echoed again, and never placed in URLs, logs, or browser storage.
 6. **Payloads are data, never code.** Request bodies, headers, paths, and destination URLs are hostile input. They render as text only.
@@ -251,7 +251,7 @@ Every settings section is its own form with **Save** and **Discard** controls, i
 5. **Recover dead letters:** **Dead letters** → filter/inspect → retry one or select several → confirm retry → deliveries requeue immediately; or delete with confirmation.
 6. **Replay:** open event (or select several events) → **Replay** → confirm route/destination scope → new deliveries queued using current filters; inline result reports counts.
 7. **Automate:** create API key (name, scopes, expiry) → copy once → script calls `/api/v1/*` with bearer token; owner later revokes key with confirmation.
-8. **Operate:** Overview shows real 24-hour signals and live events; pause live updates while reading; switch theme; install as PWA; reload when an update is waiting.
+8. **Operate:** Overview shows real 24-hour signals and live events; switch theme; install as PWA; reload when an update is waiting.
 
 ---
 
@@ -260,7 +260,7 @@ Every settings section is its own form with **Save** and **Discard** controls, i
 - **Mode:** Operate. Compact, high-signal operator console; one primary action per view; hairline structure; no marketing patterns, cards-inside-cards, gradients, glass, or emoji chrome.
 - **Identity:** "Signal Ledger" — a daybook by light, an instrument rack by dark; Postmark vermilion accent; Barlow + IBM Plex Mono; small radii; crisp 100–220 ms state motion.
 - **States:** every screen defines loading (geometry-matched skeletons), refresh (content preserved), empty (first-use vs no-results), error (inline, actionable, retry), offline, unauthorized/expired, permission/not-found, success, busy, and destructive confirmation.
-- **Updates:** live updates buffer rather than shift the viewport; paused tails show "Paused · N new"; reconnecting is shown inline.
+- **Updates:** SSE updates prepend and flash new rows without shifting the viewport; no polling, no live/pause control, no "updated" clock. Reconnecting/offline is shown as a warning chip only.
 - **Destructive actions:** always name the exact object and consequence; delete endpoint requires typing its slug; revoke/rotate/delete confirmations use explicit verbs; never `window.confirm` or `alert`.
 - **Secrets:** one-time reveal panels with copy; write-only fields never prefill; states are "Secret set ····1f9a" or "No signing secret".
 - **Accessibility:** WCAG 2.2 AA — semantic landmarks/headings, keyboard-first operation, visible focus, 44 px coarse targets, 16 px inputs on touch, reduced motion, forced colors, 320 px reflow, 200% zoom.
@@ -272,7 +272,7 @@ Every settings section is its own form with **Save** and **Discard** controls, i
 
 - **Tier 1 (shell) installable PWA.** Manifest, icons, build-versioned service worker, cached static shell assets, and a static `/offline.html` fallback.
 - **No private data caching.** `/api/*`, `/in/*`, SSE, and all HTML navigations are network-only. No IndexedDB, no offline queue, no optimistic mutations.
-- **Offline behavior:** navigation falls back to `/offline.html` ("PostHook is offline… Try again"); inside a loaded page an offline banner states that live updates are paused and changes can't be saved; reconnect refreshes data.
+- **Offline behavior:** navigation falls back to `/offline.html` ("PostHook is offline… Try again"); inside a loaded page an offline banner states that events won't update and changes can't be saved; reconnect refreshes data.
 - **Updates:** waiting service worker never auto-applies during dirty forms or in-flight mutations; **Reload** appears in Settings → About, the sidebar footer, and the mobile More sheet.
 
 ---

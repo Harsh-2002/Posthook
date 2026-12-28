@@ -129,7 +129,7 @@
 		online = navigator.onLine !== false;
 		const onOnline = () => {
 			online = true;
-			liveMessage = 'Back online. Live updates resumed.';
+			liveMessage = 'Back online. Updates resumed.';
 		};
 		const onOffline = () => {
 			online = false;
@@ -315,9 +315,7 @@
 		{#if !online}
 			<div class="banner banner-offline" role="status">
 				<Icon name="wifi-off" size={16} />
-				<span class="grow">
-					You're offline. Live updates are paused and changes can't be saved.
-				</span>
+				<span class="grow"> You're offline. Events won't update and changes can't be saved. </span>
 				<button type="button" class="btn btn-secondary btn-sm" onclick={retryConnection}>
 					Retry
 				</button>
@@ -360,17 +358,37 @@
 
 <Dialog bind:open={moreOpen} title="More" size="sm" onclose={() => (moreOpen = false)}>
 	<nav aria-label="More pages" class="more-list">
-		<a class="more-row" href="/dead-letters" onclick={() => (moreOpen = false)}>
+		<a
+			class="more-row"
+			href="/dead-letters"
+			aria-current={isActive('/dead-letters') ? 'page' : undefined}
+			onclick={() => (moreOpen = false)}
+		>
 			<Icon name="dead-letters" size={18} /> Dead letters
 			{#if deadLinkCount > 0}<span class="nav-count danger">{deadLinkCount}</span>{/if}
 		</a>
-		<a class="more-row" href="/destinations" onclick={() => (moreOpen = false)}>
+		<a
+			class="more-row"
+			href="/destinations"
+			aria-current={isActive('/destinations') ? 'page' : undefined}
+			onclick={() => (moreOpen = false)}
+		>
 			<Icon name="destinations" size={18} /> Destinations
 		</a>
-		<a class="more-row" href="/api-keys" onclick={() => (moreOpen = false)}>
+		<a
+			class="more-row"
+			href="/api-keys"
+			aria-current={isActive('/api-keys') ? 'page' : undefined}
+			onclick={() => (moreOpen = false)}
+		>
 			<Icon name="api-keys" size={18} /> API keys
 		</a>
-		<a class="more-row" href="/settings" onclick={() => (moreOpen = false)}>
+		<a
+			class="more-row"
+			href="/settings"
+			aria-current={isActive('/settings') ? 'page' : undefined}
+			onclick={() => (moreOpen = false)}
+		>
 			<Icon name="settings" size={18} /> Settings
 		</a>
 		<button
@@ -664,8 +682,13 @@
 		text-decoration: none;
 	}
 
-	.more-row:hover {
+	.more-row:hover,
+	.more-row[aria-current='page'] {
 		color: var(--color-accent);
+	}
+
+	.more-row[aria-current='page'] {
+		font-weight: var(--weight-medium);
 	}
 
 	.more-kbd {

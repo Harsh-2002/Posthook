@@ -29,9 +29,7 @@
 	let bootError = $state<string | null>(null);
 	let settings = $state.raw<Settings | null>(null);
 	let overview = $state.raw<Overview | null>(null);
-	let latest = $state.raw<Overview | null>(null);
 	let overviewError = $state<string | null>(null);
-	let livePaused = $state(false);
 	let flashIds = $state<Record<string, boolean>>({});
 	let reloadTick = $state(0);
 	let mounted = true;
@@ -48,7 +46,6 @@
 		try {
 			const data = await api.overview.get();
 			overview = data;
-			latest = data;
 			overviewError = null;
 		} catch (err) {
 			overviewError = errorMessage(err);
@@ -105,12 +102,9 @@
 			try {
 				const data = await api.overview.get();
 				if (!active) return;
-				latest = data;
+				flashNew(overview, data);
+				overview = data;
 				overviewError = null;
-				if (!livePaused) {
-					flashNew(overview, data);
-					overview = data;
-				}
 			} catch (err) {
 				if (active) overviewError = errorMessage(err);
 			}
@@ -129,24 +123,6 @@
 	});
 
 	let shownEvents = $derived(overview?.recent_events ?? []);
-	let pendingEvents = $derived.by(() => {
-		if (!livePaused || !latest || !overview) return 0;
-		const known = new Set(overview.recent_events.map((e) => e.id));
-		return latest.recent_events.filter((e) => !known.has(e.id)).length;
-	});
-
-	function resumeLive() {
-		livePaused = false;
-		if (latest && overview) {
-			flashNew(overview, latest);
-			overview = latest;
-		}
-	}
-
-	function toggleLive() {
-		if (livePaused) resumeLive();
-		else livePaused = true;
-	}
 
 	function onEndpointCreated(endpoint: Endpoint, secret: string | null) {
 		if (secret) {
@@ -176,6 +152,19 @@
 		return `${Math.floor(ms / 3_600_000)} h`;
 	});
 	let needsAttention = $derived(overview?.needs_attention ?? []);
+	let attentionTotal = $derived(
+		Math.max(needsAttention.length, (signals?.dead_total ?? 0) + (signals?.retrying ?? 0))
+	);
+	let attentionHref = $derived(
+		(signals?.retrying ?? 0) > 0
+			? '/deliveries?status=retrying'
+			: (signals?.dead_total ?? 0) > 0
+				? '/dead-letters'
+				: '/deliveries'
+	);
+	let attentionLinkLabel = $derived(
+		(signals?.retrying ?? 0) > 0 ? 'Open retrying deliveries' : 'Open dead letters'
+	);
 </script>
 
 {#if phase === 'loading'}
@@ -220,24 +209,14 @@
 	<div class="page">
 		<PageHeader title="Overview" description="What's happening now and what needs attention.">
 			{#snippet meta()}
-				<p class="small muted row">
-					{#if livePaused}
-						<span class="chip chip-warning"><Icon name="pause" size={13} /> Paused</span>
-					{:else if stream.status === 'reconnecting' || stream.status === 'offline'}
+				{#if stream.status === 'reconnecting' || stream.status === 'offline'}
+					<p class="small muted row">
 						<span class="chip chip-warning">
 							<Icon name="refresh" size={13} />
 							{streamStatusLabel(stream.status)}
 						</span>
-					{:else}
-						<span class="dot" class:off={stream.status !== 'live'}></span>
-						{stream.status === 'live' ? 'Live' : streamStatusLabel(stream.status)} · updated
-						{#if stream.lastEventAt}
-							<span class="mono">{formatClock(stream.lastEventAt, prefs.timestampDisplay)}</span>
-						{:else}
-							<span>just now</span>
-						{/if}
-					{/if}
-				</p>
+					</p>
+				{/if}
 			{/snippet}
 			{#snippet actions()}
 				<Button variant="primary" onclick={() => (createOpen = true)}>
@@ -318,10 +297,10 @@
 				<section class="panel" aria-labelledby="attention-title">
 					<div class="panel-head">
 						<h2 id="attention-title">Needs attention</h2>
-						<a class="small" href="/deliveries?status=retrying">Open deliveries</a>
+						<a class="small" href={attentionHref}>{attentionLinkLabel}</a>
 					</div>
 					<ul class="attention-list">
-						{#each needsAttention.slice(0, 6) as d (d.id)}
+						{#each needsAttention.slice(0, 3) as d (d.id)}
 							<li class="attention-row">
 								<StatusChip
 									status={d.status}
@@ -346,6 +325,12 @@
 							</li>
 						{/each}
 					</ul>
+					{#if attentionTotal > 3}
+						<div class="panel-foot spread">
+							<span class="small muted">Showing 3 of {attentionTotal}</span>
+							<a class="small" href={attentionHref}>View all {attentionTotal}</a>
+						</div>
+					{/if}
 				</section>
 			{/if}
 
@@ -353,26 +338,6 @@
 				<section class="panel live-panel" aria-labelledby="live-events-title">
 					<div class="panel-head">
 						<h2 id="live-events-title">Live events</h2>
-						<div class="row">
-							{#if livePaused && pendingEvents > 0}
-								<span class="small mono num">{pendingEvents} new</span>
-							{/if}
-							<button
-								type="button"
-								class="btn btn-secondary btn-sm"
-								aria-pressed={!livePaused}
-								aria-label="Live updates"
-								onclick={toggleLive}
-							>
-								<span class="dot" class:off={livePaused}></span>
-								{livePaused ? 'Paused' : 'Live'}
-							</button>
-							{#if livePaused}
-								<Button variant="primary" size="sm" onclick={resumeLive}>
-									Resume · {pendingEvents} new
-								</Button>
-							{/if}
-						</div>
 					</div>
 					{#if shownEvents.length === 0}
 						<EmptyState icon="inbox" title="No events yet.">
@@ -408,11 +373,8 @@
 							{/each}
 						</ul>
 					{/if}
-					<div class="panel-foot spread">
+					<div class="panel-foot">
 						<a class="small" href="/endpoints">View all endpoints</a>
-						{#if livePaused}
-							<span class="xs muted">Live updates paused</span>
-						{/if}
 					</div>
 				</section>
 

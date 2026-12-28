@@ -16,7 +16,7 @@
 	);
 </script>
 
-<span class="chip chip-{meta.tone}">
+<span class="chip chip-{meta.tone} chip-status">
 	<Icon name={meta.icon} size={13} />
 	<span>{label ?? meta.label}</span>
 </span>

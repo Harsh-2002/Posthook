@@ -134,7 +134,8 @@ Output is JSON so it composes with shell tooling and `jq`. Global options: `--ur
   recent events, next retries, busiest endpoints and hourly received/delivered/dead series.
 - **Live updates:** one shared Server-Sent Events connection (`GET /api/v1/stream` via
   `EventSource`) pushes `ready`, `event.received` and `delivery.updated` frames. The console
-  refreshes affected views on those events (and resyncs after reconnects); there is no API polling.
+  refreshes affected views on those events (and resyncs after reconnects); there is no API polling
+  and no manual pause control. A connection warning appears only while reconnecting or offline.
 - **Settings:** base URL, retention, payload/rate limits, timeouts, retry policy, concurrency, HTTP
   destinations toggle, signing header names, tolerance, rotation grace, require-signing-secret.
 - **Console:** Signal Ledger design system (light/dark, responsive desktop/tablet/phone, inline SVG

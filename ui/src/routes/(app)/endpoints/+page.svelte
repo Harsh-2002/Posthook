@@ -166,7 +166,7 @@
 									<CopyButton value={ep.ingress_url} label="Copy ingress URL for {ep.name}" />
 								</div>
 							</td>
-							<td class="small">{presetLabel(ep.verification_preset)}</td>
+							<td class="small nowrap">{presetLabel(ep.verification_preset)}</td>
 							<td class="mono num">{formatNumber(ep.event_count)}</td>
 							<td class="mono num">{formatNumber(ep.route_count)}</td>
 							<td>

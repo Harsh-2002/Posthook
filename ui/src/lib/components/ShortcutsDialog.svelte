@@ -16,7 +16,6 @@
 		['Enter', 'Open the focused row'],
 		['x', 'Select or deselect the focused row (events, dead letters)'],
 		['r', 'Replay the focused event or retry the focused dead letter'],
-		['p', 'Pause or resume live updates'],
 		['Escape', 'Clear selection or leave the bulk bar']
 	];
 	const viewer: [string, string][] = [

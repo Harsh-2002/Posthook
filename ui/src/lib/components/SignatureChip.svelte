@@ -11,7 +11,7 @@
 	let meta = $derived(signatureMeta(state));
 </script>
 
-<span class="chip chip-{meta.tone}" title={meta.label}>
+<span class="chip chip-{meta.tone} chip-status" title={meta.label}>
 	<Icon name={meta.icon} size={13} />
 	<span>{compact && state === 'invalid' ? 'Invalid' : meta.label}</span>
 </span>

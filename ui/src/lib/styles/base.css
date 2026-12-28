@@ -418,20 +418,18 @@ textarea::-webkit-scrollbar {
 }
 
 @media (max-width: 639px) {
-	.filter-bar .field {
-		flex-basis: 100%;
-	}
-
-	.filter-bar.events-filter .field-search {
-		flex-basis: 100%;
-	}
-
+	.filter-bar .field,
 	.filter-bar.events-filter .field-select {
 		flex: 1 1 140px;
+	}
+
+	.filter-bar .field-search {
+		flex-basis: 100%;
 	}
 }
 
 @media (max-width: 359px) {
+	.filter-bar .field,
 	.filter-bar.events-filter .field-select {
 		flex-basis: 100%;
 	}
@@ -1072,6 +1070,14 @@ textarea::-webkit-scrollbar {
 
 .chip svg {
 	flex: 0 0 auto;
+}
+
+.chip-status,
+.chip-success,
+.chip-warning,
+.chip-danger {
+	white-space: nowrap;
+	overflow-wrap: normal;
 }
 
 .chip-success {
