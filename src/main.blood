@@ -45,17 +45,6 @@ fn env_public_mode() -> bool needs { std.sys.Env } {
     flag == "1" || flag == "true" || flag == "yes" || flag == "on"
 }
 
-fn clone_state(state: AppState) -> AppState {
-    AppState {
-        version: state.version.clone(),
-        setup_token: state.setup_token.clone(),
-        master_key: state.master_key.clone(),
-        web_dir: state.web_dir.clone(),
-        db_path: state.db_path.clone(),
-        csp: state.csp.clone(),
-        public_mode: state.public_mode,
-    }
-}
 
 fn run_server(state: AppState, addr: u32, port: u16, worker_count: u64) -> u8 needs { sql.Db, std.sys.Net, std.sys.Signals, std.sys.Clock, std.sys.Random, std.sys.Fs, std.tasks.Tasks, std.sys.Dns, std.sys.Poll, std.sys.TlsRoots, std.sys.Stdio, std.Log } fails { std.sys.IoError } {
     let client_cfg: http.ClientReactorConfig = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
@@ -96,7 +85,7 @@ fn run_server(state: AppState, addr: u32, port: u16, worker_count: u64) -> u8 ne
             } catch {
                 err => {
                     let _ = err
-                    std.sys.Stdio.eprintln("posthook: HTTP server stopped with an error")
+                    std.sys.Stdio.eprintln("PostHook: HTTP server stopped with an error")
                     false
                 }
             }
@@ -123,25 +112,25 @@ fn reset_password_cmd(db_path: str) -> u8 needs { std.sys.Stdio, std.sys.Env, st
                 let raw: str = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
                 let password: str = raw.trim().clone()
                 if password.len() < 12 {
-                    std.sys.Stdio.eprintln("posthook: new password must be at least 12 characters (read from stdin)")
+                    std.sys.Stdio.eprintln("PostHook: new password must be at least 12 characters (read from stdin)")
                     1u8
                 } else {
                     let hash: str = hash_password(password)?
                     let now: i64 = now_ms()
                     let _ = sql.exec("UPDATE users SET password_hash = ?, updated_at_ms = ? WHERE id = ?", [sql.text(hash), sql.int(now), sql.text(row.id.clone())])?
                     let _ = sql.exec("UPDATE sessions SET revoked_at_ms = ? WHERE user_id = ? AND revoked_at_ms IS NULL", [sql.int(now), sql.text(row.id.clone())])?
-                    std.sys.Stdio.eprintln("posthook: password updated for ${row.username}; existing sessions revoked")
+                    std.sys.Stdio.eprintln("PostHook: password updated for ${row.username}; existing sessions revoked")
                     0u8
                 }
             } else {
-                std.sys.Stdio.eprintln("posthook: no owner account exists yet")
+                std.sys.Stdio.eprintln("PostHook: no owner account exists yet")
                 1u8
             }
         }
     } catch {
         err => {
             let _ = err
-            std.sys.Stdio.eprintln("posthook: reset-password failed")
+            std.sys.Stdio.eprintln("PostHook: reset-password failed")
             1u8
         }
     }
@@ -153,12 +142,18 @@ pub fn main() -> u8 {
         let cmd: str = std.sys.Env.arg(0) ?? ""
         if cmd == "reset-password" {
             let dbp: str = env_or("POSTHOOK_DB", "posthook.db")
-            std.sys.Stdio.eprintln("posthook: reading the new password from stdin; run: printf '%s\\n' 'new-password' | posthook reset-password [username]")
+            std.sys.Stdio.eprintln("PostHook: reading the new password from stdin; run: printf '%s\\n' 'new-password' | ph reset-password [username]")
             return reset_password_cmd(dbp)
         }
         if cmd == "--version" || cmd == "version" {
-            std.sys.Stdio.write_out("posthook ${VERSION}\n") ?? ()
+            std.sys.Stdio.write_out("PostHook ${VERSION}\n") ?? ()
             return 0
+        }
+        if cmd == "help" || cmd == "--help" || cmd == "-h" || cmd == "status" || cmd == "overview" || cmd == "endpoints" || cmd == "events" || cmd == "deliveries" || cmd == "dead-letters" || cmd == "routes" || cmd == "destinations" || cmd == "keys" || cmd == "settings" || cmd == "api" || cmd == "send" {
+            let client_cfg: http.ClientReactorConfig = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
+            return provide { http.DnsLookup, http.Client.Reactor(client_cfg) } {
+                run_cli()
+            }
         }
         let result: u8 = try {
             let addr_text: str = env_or("POSTHOOK_ADDR", "127.0.0.1")
@@ -167,23 +162,9 @@ pub fn main() -> u8 {
             let db_path: str = env_or("POSTHOOK_DB", "posthook.db")
             let web_dir: str = env_or("POSTHOOK_WEB_DIR", "ui/build")
             let base_url_env: Option<str> = std.sys.Env.var("POSTHOOK_BASE_URL")
-            let setup_token: str = if std.sys.Env.var("POSTHOOK_SETUP_TOKEN") is .Some(t) {
-                t
-            } else {
-                random_b64(24)?
-            }
             let master: MasterKey = load_master_key(db_path.clone())?
             let csp: str = load_csp(web_dir.clone())
             let public_mode: bool = env_public_mode()
-            let state: AppState = AppState {
-                version: VERSION.clone(),
-                setup_token: setup_token.clone(),
-                master_key: master.bytes,
-                web_dir,
-                db_path: db_path.clone(),
-                csp,
-                public_mode,
-            }
             provide { sql.sqlite.Open(db_path.clone(), readers: 4, busy_ms: 5_000) } {
                 let _ = init_db()?
                 let existing_base: Option<str> = sql.scalar_opt<str>("SELECT value FROM settings WHERE key = 'base_url'", [])?
@@ -192,11 +173,11 @@ pub fn main() -> u8 {
                     put_setting("base_url", chosen, now_ms())?
                 }
                 if public_mode {
-                    std.sys.Stdio.eprintln("posthook: running in PUBLIC mode — authentication is disabled")
+                    std.sys.Stdio.eprintln("PostHook: running in PUBLIC mode — authentication is disabled")
                 } else {
                     let users: i64 = user_count()?
                     if users == 0 {
-                        std.sys.Stdio.eprintln("posthook: first-run setup token: $setup_token")
+                        std.sys.Stdio.eprintln("PostHook: first-run setup is open at /setup; create the owner account in the browser")
                     }
                 }
                 let settings: Settings = load_settings()?
@@ -208,16 +189,35 @@ pub fn main() -> u8 {
                     settings.concurrent_deliveries.to_u64()
                 }
                 recover_expired_leases(now_ms())?
-                let code: u8 = run_server(state, addr, port, worker_count)?
+                let rate: std.sync.Shared<std.sync.Mutex<Vec<RateBucket>>> = std.sync.Shared.new_mutex<Vec<RateBucket>>([])
+                let state: AppState = AppState {
+                    version: VERSION.clone(),
+                    master_key: master.bytes,
+                    web_dir: web_dir.clone(),
+                    db_path: db_path.clone(),
+                    csp: csp.clone(),
+                    public_mode,
+                    rate,
+                }
+                let code: u8 = try {
+                    run_server(state, addr, port, worker_count)?
+                } catch {
+                    err => {
+                        let _ = err
+                        1u8
+                    }
+                }
+                let AppState { rate: rate_handle, .. } = move state
+                std.sync.Shared.release_mutex(rate_handle)
                 if code == 0 {
-                    std.sys.Stdio.eprintln("posthook: stopped cleanly")
+                    std.sys.Stdio.eprintln("PostHook: stopped cleanly")
                 }
                 code
             }
         } catch {
             err => {
                 let _ = err
-                std.sys.Stdio.eprintln("posthook: startup failed")
+                std.sys.Stdio.eprintln("PostHook: startup failed")
                 1u8
             }
         }

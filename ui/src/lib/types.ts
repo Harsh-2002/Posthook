@@ -1,4 +1,4 @@
-// Typed API contract for Posthook v0.1 (see docs/API.md). Field names are snake_case;
+// Typed API contract for PostHook v0.1 (see docs/API.md). Field names are snake_case;
 // timestamps are Unix milliseconds (UTC).
 
 export type SessionState = 'setup_required' | 'signed_in' | 'signed_out' | 'public';
@@ -15,7 +15,6 @@ export interface SessionResponse {
 }
 
 export interface SetupInput {
-	setup_token: string;
 	username: string;
 	password: string;
 }

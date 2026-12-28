@@ -283,7 +283,7 @@
 		<section class="form-section">
 			<div class="form-section-head">
 				<h2 class="section-title">Target</h2>
-				<p class="field-hint">Where Posthook sends matching events.</p>
+				<p class="field-hint">Where PostHook sends matching events.</p>
 			</div>
 			<Input
 				id="{uid}-name"
@@ -413,8 +413,8 @@
 					label="Signing secret"
 					optional
 					hint={settings?.require_signing_secret
-						? 'The owner requires signing secrets on new destinations. Leave blank and Posthook generates one, shown once after saving.'
-						: 'Leave blank and Posthook generates one, shown once after saving.'}
+						? 'The owner requires signing secrets on new destinations. Leave blank and PostHook generates one, shown once after saving.'
+						: 'Leave blank and PostHook generates one, shown once after saving.'}
 					mono
 					autocomplete="off"
 					spellcheck={false}

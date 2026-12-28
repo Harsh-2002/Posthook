@@ -16,7 +16,7 @@
 		fill="none"
 		xmlns="http://www.w3.org/2000/svg"
 		role="img"
-		aria-label="Posthook"
+		aria-label="PostHook"
 		class="mark"
 	>
 		<path d="M12 6V12" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" />
@@ -46,17 +46,17 @@
 {/snippet}
 
 {#if href}
-	<a class="brand" {href} aria-label="Posthook home">
+	<a class="brand" {href} aria-label="PostHook home">
 		{@render mark()}
 		{#if wordmark}<span class="wordmark" style="font-size: {Math.round(size * 0.8)}px">
-				posthook
+				PostHook
 			</span>{/if}
 	</a>
 {:else}
 	<span class="brand">
 		{@render mark()}
 		{#if wordmark}<span class="wordmark" style="font-size: {Math.round(size * 0.8)}px">
-				posthook
+				PostHook
 			</span>{/if}
 	</span>
 {/if}

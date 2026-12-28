@@ -18,12 +18,12 @@
 		status === 404
 			? "That page doesn't exist, or it was moved."
 			: status === 503 || status === 0
-				? 'Check that your Posthook server is running and your connection works, then try again.'
-				: 'Try again. If it keeps failing, check the Posthook server log.'
+				? 'Check that your PostHook server is running and your connection works, then try again.'
+				: 'Try again. If it keeps failing, check the PostHook server log.'
 	);
 </script>
 
-<svelte:head><title>{heading} · Posthook</title></svelte:head>
+<svelte:head><title>{heading} · PostHook</title></svelte:head>
 
 <div class="auth-shell">
 	<Brand wordmark size={32} href="/" />

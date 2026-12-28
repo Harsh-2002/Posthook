@@ -19,12 +19,8 @@ class SessionStore {
 		}
 	}
 
-	async setup(setupToken: string, username: string, password: string): Promise<void> {
-		const res = await api.session.setup({
-			setup_token: setupToken,
-			username,
-			password
-		});
+	async setup(username: string, password: string): Promise<void> {
+		const res = await api.session.setup({ username, password });
 		this.state = 'signed_in';
 		this.user = res.user;
 		this.expired = false;

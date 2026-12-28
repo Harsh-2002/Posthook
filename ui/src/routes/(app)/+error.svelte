@@ -11,11 +11,11 @@
 			? 'Ask the owner to check your access, or sign in with the owner account.'
 			: status === 404
 				? "That page doesn't exist, or it was moved."
-				: 'Try again. If it keeps failing, check the Posthook server log.'
+				: 'Try again. If it keeps failing, check the PostHook server log.'
 	);
 </script>
 
-<svelte:head><title>{title} · Posthook</title></svelte:head>
+<svelte:head><title>{title} · PostHook</title></svelte:head>
 
 <div class="page">
 	<div class="panel">

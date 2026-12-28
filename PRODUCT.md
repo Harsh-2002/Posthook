@@ -1,10 +1,10 @@
-# Posthook — Product
+# PostHook — Product
 
 <!-- impeccable:product-schema 1 -->
 
 > Webhook infrastructure you run yourself: receive any HTTP request, inspect it, route it, deliver it, retry it, and see exactly what happened.
 
-Posthook is a single-node webhook server. A **Blood** backend and **SQLite** store provide ingress, routing, delivery, retries, replay, and a management API. A **Svelte** operator console is embedded in and served by the same binary. There is no external database, queue, font CDN, or analytics script.
+PostHook is a single-node webhook server. A **Blood** backend and **SQLite** store provide ingress, routing, delivery, retries, replay, and a management API. A **Svelte** operator console is embedded in and served by the same binary. There is no external database, queue, font CDN, or analytics script.
 
 - **Design system and UI contract:** [`DESIGN.md`](./DESIGN.md)
 - **Operator console entry point:** `{base_url}/` (UI), `{base_url}/in/{slug}` (ingress), `{base_url}/api/v1/*` (management API)
@@ -25,7 +25,7 @@ Not for multi-tenant SaaS teams, billing, public status pages, or high-volume an
 
 ## Product Purpose
 
-Posthook is a self-hosted webhook inspector and delivery server in one binary and one SQLite file. It receives any HTTP request on a capability URL, preserves the exact bytes, verifies provider signatures, deduplicates, filters, fans out to signed destinations with durable retries, and lets the operator inspect or replay everything from the console or API. Success means the operator can answer what arrived, what left, and why a delivery failed without leaving the instance.
+PostHook is a self-hosted webhook inspector and delivery server in one binary and one SQLite file. It receives any HTTP request on a capability URL, preserves the exact bytes, verifies provider signatures, deduplicates, filters, fans out to signed destinations with durable retries, and lets the operator inspect or replay everything from the console or API. Success means the operator can answer what arrived, what left, and why a delivery failed without leaving the instance.
 
 ## Positioning
 
@@ -37,7 +37,7 @@ Operators work from a desktop browser, tablet, or phone/PWA installed shell, and
 
 ## Capabilities and Constraints
 
-- Ingress at `/in/{slug}` accepts any HTTP method, stores raw bytes, headers, query, and metadata, and applies Posthook, GitHub, Stripe, or no request verification.
+- Ingress at `/in/{slug}` accepts any HTTP method, stores raw bytes, headers, query, and metadata, and applies PostHook, GitHub, Stripe, or no request verification.
 - Per-endpoint routes support deterministic filters, original/envelope transforms, multi-destination fan-out, replay, and dead-letter recovery.
 - Durable SQLite outbox with exponential backoff, Retry-After handling, attempt history, retention, and single-node operation.
 - Public and private access modes; private mode uses owner sessions, CSRF protection, scoped API keys, and SSE auth.
@@ -47,7 +47,7 @@ Operators work from a desktop browser, tablet, or phone/PWA installed shell, and
 
 ## Brand Commitments
 
-- Product name is Posthook; wordmark is lowercase `posthook`.
+- Product name is PostHook; wordmark is `PostHook`.
 - The operator console uses the Signal Ledger design system documented in [`DESIGN.md`](./DESIGN.md): Barlow and IBM Plex Mono bundled locally, light/daybook and dark/night-rack themes, the Fork mark, and a calm, exact, operator-to-operator voice.
 - No marketing patterns, fake telemetry, emoji-as-chrome, or third-party runtime assets.
 
@@ -83,7 +83,7 @@ Operators work from a desktop browser, tablet, or phone/PWA installed shell, and
 | Homelab tinkerer | Run a reliable receiver on the LAN for home automation, backups, or self-hosted apps without standing up a queue stack. | Browser on desktop; occasional phone check via installed PWA. |
 | AI-agent / automation builder | Give agents a stable ingress URL and a scoped API key; inspect what an agent sent, replay failed deliveries, retry dead letters. | Scripts and agents use `/api/v1/*`; humans use the console for exceptions. |
 
-**Not for:** multi-tenant SaaS teams, billing, public status pages, or high-volume analytics. Posthook is one owner, one node, one honest log of what arrived and what left.
+**Not for:** multi-tenant SaaS teams, billing, public status pages, or high-volume analytics. PostHook is one owner, one node, one honest log of what arrived and what left.
 
 ---
 
@@ -118,7 +118,7 @@ One concept has one name everywhere: navigation, buttons, empty states, API fiel
 | **Retry now** | Make an immediate manual attempt for an existing delivery, skipping any backoff wait. | Works on waiting and dead deliveries; manual attempts do not count against **Max attempts**. |
 | **Send again** | "Retry now" on a delivery that already succeeded; requires an extra confirmation because the destination may process it twice. | |
 | **Stop retries** | Move a queued, attempting, or retrying delivery to dead letters now. | Confirmed; in-flight request cannot be recalled. |
-| **Request verification** | Inbound signature check on an endpoint (Posthook, GitHub, or Stripe scheme) with a signing secret and optional reject-invalid mode. | Secret is write-only; rotating keeps the previous secret valid for the rotation grace window. |
+| **Request verification** | Inbound signature check on an endpoint (PostHook, GitHub, or Stripe scheme) with a signing secret and optional reject-invalid mode. | Secret is write-only; rotating keeps the previous secret valid for the rotation grace window. |
 | **Delivery signing** | Outbound HMAC signature on every attempt to a destination that has a signing secret. | Headers `X-Posthook-Signature`, `X-Posthook-Timestamp`, plus `X-Posthook-Event`, `X-Posthook-Delivery`. |
 | **API key** | Bearer credential for the management API (`/api/v1/*`), with scopes and optional expiry. | `phk_<prefix>_<secret>`; secret shown once; hashed at rest. Ingress URLs do not use API keys. |
 | **Session** | Browser sign-in for the single owner account. | HttpOnly cookie; no tokens in JavaScript-readable storage. |
@@ -147,7 +147,7 @@ One concept has one name everywhere: navigation, buttons, empty states, API fiel
 
 | Preset | What is checked |
 | --- | --- |
-| Posthook (default) | `X-Posthook-Signature: sha256=<hex>` = HMAC-SHA256(secret, `"{X-Posthook-Timestamp}.{raw_body}"`), timestamp within **Signature tolerance** (default 300 s). |
+| PostHook (default) | `X-Posthook-Signature: sha256=<hex>` = HMAC-SHA256(secret, `"{X-Posthook-Timestamp}.{raw_body}"`), timestamp within **Signature tolerance** (default 300 s). |
 | GitHub | `X-Hub-Signature-256: sha256=<hex>` = HMAC-SHA256(secret, `raw_body`). |
 | Stripe | `Stripe-Signature` (`t=…,v1=…`) = HMAC-SHA256(secret, `"{t}.{raw_body}"`), timestamp within tolerance. |
 
@@ -171,7 +171,7 @@ One concept has one name everywhere: navigation, buttons, empty states, API fiel
 
 - **Private or public mode.** The server runs in private mode by default (single owner, described below). Setting `POSTHOOK_PUBLIC=1` (or `POSTHOOK_ACCESS=public`) switches the instance to fully public mode: no owner, sign-in, API keys, or CSRF checks are required for API or console access, and `/setup` and `/login` redirect to the overview. The flag is read at startup.
 - **Single owner (private mode).** One owner account per node. No public signup. `GET /api/v1/session` tells the SPA whether setup is required, signed in, signed out, or public.
-- **First-run setup.** When no owner exists, `/setup` asks for the one-time **setup token** printed in the server log on first start (`POSTHOOK_SETUP_TOKEN` may override it), a username, and a password (minimum 12 characters, no composition rules, paste and password managers allowed). Setup closes permanently once the owner exists.
+- **First-run setup.** When no owner exists, `/setup` presents a single-owner sign-up form for a username and password (minimum 12 characters, no composition rules, paste and password managers allowed). Setup closes permanently once the owner exists; complete it before exposing a private instance.
 - **Sign-in.** `/login` with username + password. Sessions use an opaque `HttpOnly; Secure; SameSite=Lax` cookie, rotated at login and invalidated at logout. Idle timeout 7 days, absolute 30 days. Expired sessions return to `/login?next=…` with an inline "Your session ended" notice. There is no email reset flow; the login screen states the server command `posthook reset-password`.
 - **API keys** authenticate scripts and agents to `/api/v1/*` with `Authorization: Bearer phk_…`. Scopes: `read`, `replay`, `manage`, `keys`. Presets: Read-only, Operator (`read` + `replay`), Admin (all). Default preset when creating: Operator. Expiry: 30 / 90 / 365 days or never; default 90 days.
 - **Ingress** is authenticated by the endpoint's capability URL plus optional request verification. API keys are not used on `/in/*`.
@@ -229,8 +229,8 @@ One concept has one name everywhere: navigation, buttons, empty states, API fiel
 | Delivery & retries | Honor Retry-After | On | On/off. |
 | Delivery & retries | Concurrent deliveries | 16 | 1–128. |
 | Delivery & retries | Allow http destinations | Off | On/off with warning; when off, destination URLs must be `https://`. |
-| Signing | Signature header | `X-Posthook-Signature` | Header name for the Posthook preset. |
-| Signing | Timestamp header | `X-Posthook-Timestamp` | Header name for the Posthook and Stripe-style presets. |
+| Signing | Signature header | `X-Posthook-Signature` | Header name for the PostHook preset. |
+| Signing | Timestamp header | `X-Posthook-Timestamp` | Header name for the PostHook and Stripe-style presets. |
 | Signing | Signature tolerance | 300 s | 30–3600 s. |
 | Signing | Rotation grace | 60 min | 0–1440 min; 0 disables the grace window. |
 | Signing | Require signing secrets on new destinations | On | On/off. Existing secretless destinations keep working and show "Unsigned". |
@@ -244,8 +244,8 @@ Every settings section is its own form with **Save** and **Discard** controls, i
 
 ## 7. Core flows
 
-1. **First run:** open instance → `/setup` with setup token from logs → create owner → onboarding `/` → name the first endpoint → copy ingress URL or curl → send test event → first event arrives in live tail → open event or add a route.
-2. **Wire a provider:** create endpoint (copy URL + signing secret once) → paste URL at provider → configure Request verification to match provider preset or Posthook signature → send real request → event appears with **Verified** or **Invalid signature** → inspect body/headers/query.
+1. **First run:** open instance → `/setup` sign-up → create owner → onboarding `/` → name the first endpoint → copy ingress URL or curl → send test event → first event arrives in live tail → open event or add a route.
+2. **Wire a provider:** create endpoint (copy URL + signing secret once) → paste URL at provider → configure Request verification to match provider preset or PostHook signature → send real request → event appears with **Verified** or **Invalid signature** → inspect body/headers/query.
 3. **Fan out:** add destination (URL + optional secret + extra headers) → send test request → create route under endpoint → filter conditions with match preview → choose transform and destinations → save → next matching event creates one delivery per destination.
 4. **Triage a failure:** Overview **Needs attention** or **Deliveries → Retrying/Dead** → open delivery → read attempt timeline: request snapshot, response status/headers/body or transport error → **Retry now** after fixing destination, or inspect why permanent → **Stop retries** if unwanted.
 5. **Recover dead letters:** **Dead letters** → filter/inspect → retry one or select several → confirm retry → deliveries requeue immediately; or delete with confirmation.
@@ -272,7 +272,7 @@ Every settings section is its own form with **Save** and **Discard** controls, i
 
 - **Tier 1 (shell) installable PWA.** Manifest, icons, build-versioned service worker, cached static shell assets, and a static `/offline.html` fallback.
 - **No private data caching.** `/api/*`, `/in/*`, SSE, and all HTML navigations are network-only. No IndexedDB, no offline queue, no optimistic mutations.
-- **Offline behavior:** navigation falls back to `/offline.html` ("Posthook is offline… Try again"); inside a loaded page an offline banner states that live updates are paused and changes can't be saved; reconnect refreshes data.
+- **Offline behavior:** navigation falls back to `/offline.html` ("PostHook is offline… Try again"); inside a loaded page an offline banner states that live updates are paused and changes can't be saved; reconnect refreshes data.
 - **Updates:** waiting service worker never auto-applies during dirty forms or in-flight mutations; **Reload** appears in Settings → About, the sidebar footer, and the mobile More sheet.
 
 ---

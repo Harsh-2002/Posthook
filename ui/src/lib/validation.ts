@@ -52,11 +52,6 @@ export function validateUsername(username: string): string | null {
 	return null;
 }
 
-export function validateSetupToken(token: string): string | null {
-	if (!token.trim()) return 'Enter the setup token from the server log.';
-	return null;
-}
-
 export function validatePassword(password: string): string | null {
 	if (password.length < 12) return 'Passwords need at least 12 characters.';
 	return null;
@@ -121,10 +116,10 @@ export function validateHeaderName(name: string): string | null {
 	if (!value) return 'Enter a header name.';
 	if (!HEADER_NAME_RE.test(value)) return 'Header names can use letters, numbers, and hyphens.';
 	if (value.toLowerCase().startsWith('x-posthook-')) {
-		return 'X-Posthook-* headers are added by Posthook and cannot be overridden.';
+		return 'X-Posthook-* headers are added by PostHook and cannot be overridden.';
 	}
 	if (['host', 'content-length', 'transfer-encoding', 'connection'].includes(value.toLowerCase())) {
-		return `${value} is set by Posthook and cannot be overridden.`;
+		return `${value} is set by PostHook and cannot be overridden.`;
 	}
 	return null;
 }

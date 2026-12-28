@@ -255,15 +255,19 @@
 					aria-haspopup="dialog"
 					aria-expanded={accountOpen}
 					aria-label={publicMode
-						? 'Public mode, appearance and shortcuts'
+						? 'Appearance and shortcuts'
 						: 'Account and appearance: ' + (session.user?.username ?? 'account')}
 					onclick={() => (accountOpen = !accountOpen)}
 				>
 					<span class="avatar" aria-hidden="true">
-						{publicMode ? 'P' : (session.user?.username ?? '?').slice(0, 1).toUpperCase()}
+						{#if publicMode}
+							<Icon name="monitor" size={15} />
+						{:else}
+							{(session.user?.username ?? '?').slice(0, 1).toUpperCase()}
+						{/if}
 					</span>
 					<span class="account-name">
-						{publicMode ? 'Public mode' : (session.user?.username ?? 'Account')}
+						{publicMode ? 'Appearance' : (session.user?.username ?? 'Account')}
 					</span>
 					<Icon name={accountOpen ? 'chevron-down' : 'chevron-up'} size={14} />
 				</button>
@@ -271,14 +275,9 @@
 					<div
 						class="account-pop"
 						role="dialog"
-						aria-label={publicMode
-							? 'Public mode, appearance and shortcuts'
-							: 'Account and appearance'}
+						aria-label={publicMode ? 'Appearance and shortcuts' : 'Account and appearance'}
 					>
-						{#if publicMode}
-							<p class="strong break">Public mode</p>
-							<p class="public-note">No sign-in required on this instance.</p>
-						{:else}
+						{#if !publicMode}
 							<p class="strong break">{session.user?.username ?? 'Account'}</p>
 						{/if}
 						<div class="field">
@@ -390,9 +389,6 @@
 			</button>
 		{/if}
 	</nav>
-	{#if publicMode}
-		<p class="public-note more-public">Public mode · no sign-in required</p>
-	{/if}
 	<div class="field">
 		<span class="field-label">Appearance</span>
 		<ThemeControl name="more-theme" layout="stack" />
@@ -416,16 +412,6 @@
 
 	main:focus {
 		outline: none;
-	}
-
-	.public-note {
-		margin: 0;
-		color: var(--color-ink-soft);
-		font-size: var(--text-xs);
-	}
-
-	.more-public {
-		padding: var(--space-2) 0;
 	}
 
 	/* Sidebar (expanded >=1024, rail 768-1023) */

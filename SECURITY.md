@@ -1,7 +1,7 @@
 # Security Policy
 
-Posthook is pre-alpha software provided as-is for self-hosting and evaluation. Blood and its
-`std.crypto`, `pkg/http` TLS, and related cryptography are unaudited. Do not expose the Posthook
+PostHook is pre-alpha software provided as-is for self-hosting and evaluation. Blood and its
+`std.crypto`, `pkg/http` TLS, and related cryptography are unaudited. Do not expose the PostHook
 binary directly to the public internet.
 
 ## Reporting a vulnerability
@@ -16,12 +16,15 @@ may take time.
 ## Deployment requirements
 
 - **Reverse proxy required:** terminate TLS at a reverse proxy (for example Caddy or nginx), keep
-  Posthook on a private interface or loopback, set `POSTHOOK_BASE_URL` to the external HTTPS
+  PostHook on a private interface or loopback, set `POSTHOOK_BASE_URL` to the external HTTPS
   origin, and restrict access to trusted operators.
+- **First-run setup:** private mode allows the first visitor to `/setup` (or `POST /api/v1/setup`)
+  to create the single owner account until one exists. Complete setup before exposing the
+  instance, or place an access gate in front during initial provisioning.
 - **Secrets and backups:** endpoint and destination secrets plus extra headers are sealed with
   AES-256-GCM using a master key stored next to the database (`<db>.master.key`). Back up the
   master key separately from the database. Losing it makes stored secrets unrecoverable.
-- **Single node:** run one Posthook process per SQLite database behind a process supervisor.
+- **Single node:** run one PostHook process per SQLite database behind a process supervisor.
 - **Destination SSRF:** destination URLs are validated on save, but DNS names are resolved by the
   outbound HTTP client and are not pinned or re-checked against private ranges. Treat destination
   creation as an owner-only trusted action.

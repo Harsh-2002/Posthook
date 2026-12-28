@@ -1,6 +1,6 @@
-# Posthook console
+# PostHook console
 
-The operator console for Posthook: a client-only SvelteKit SPA that Blood serves from the same
+The operator console for PostHook: a client-only SvelteKit SPA that Blood serves from the same
 binary as the API. It has no server routes, no SSR, no Node runtime in production, and no
 third-party runtime requests. Every font, icon, and script is bundled locally.
 

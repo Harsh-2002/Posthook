@@ -1,6 +1,6 @@
 {
-	"name": "Posthook",
-	"short_name": "Posthook",
+	"name": "PostHook",
+	"short_name": "PostHook",
 	"description": "Inspect and deliver webhooks from your own server.",
 	"id": "/",
 	"start_url": "/",

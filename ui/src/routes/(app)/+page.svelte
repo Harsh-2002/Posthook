@@ -205,7 +205,7 @@
 	<div class="page">
 		<div class="panel">
 			<EmptyState icon="alert-circle" title="The server couldn't load this." centered>
-				{bootError ?? 'Try again. If it keeps failing, check the Posthook server log.'}
+				{bootError ?? 'Try again. If it keeps failing, check the PostHook server log.'}
 				{#snippet actions()}
 					<Button variant="primary" onclick={() => reloadTick++}>Try again</Button>
 				{/snippet}

@@ -515,7 +515,7 @@
 <ConfirmDialog
 	bind:open={retryOpen}
 	title="Retry {pluralize(retryIds.length, 'delivery', 'deliveries')}?"
-	body={`Posthook will try each destination again now: ${retryBreakdown || 'selected destinations'}.`}
+	body={`PostHook will try each destination again now: ${retryBreakdown || 'selected destinations'}.`}
 	confirmLabel="Retry {retryIds.length} {retryIds.length === 1 ? 'delivery' : 'deliveries'}"
 	busyLabel="Starting retries…"
 	tone="primary"

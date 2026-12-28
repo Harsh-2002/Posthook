@@ -96,7 +96,7 @@ describe('status and url helpers', () => {
 	it('extracts hosts and labels presets', () => {
 		expect(hostOf('https://api.example.com:8443/hooks')).toBe('api.example.com:8443');
 		expect(hostOf('not a url')).toBe('not a url');
-		expect(presetLabel('posthook')).toBe('Posthook (HMAC-SHA256)');
+		expect(presetLabel('posthook')).toBe('PostHook (HMAC-SHA256)');
 		expect(presetLabel('none')).toBe('None');
 	});
 });

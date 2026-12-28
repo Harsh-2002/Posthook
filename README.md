@@ -1,4 +1,4 @@
-# Posthook
+# PostHook
 
 Self-hosted webhook server in one binary and one SQLite file.
 
@@ -28,19 +28,20 @@ npm run build
 
 # 2. Build the server (from the repository root)
 cd ..
-blood build posthook.main -o posthook
+blood build posthook.main -o ph
 
 # 3. Run
 mkdir -p data
 POSTHOOK_ADDR=127.0.0.1 POSTHOOK_PORT=8787 \
 POSTHOOK_DB=./data/posthook.db POSTHOOK_WEB_DIR=./ui/build \
 POSTHOOK_BASE_URL=http://127.0.0.1:8787 \
-./posthook
+./ph
 ```
 
-On first start the server prints a one-time **setup token** to stderr (or set
-`POSTHOOK_SETUP_TOKEN`). Open the URL, go to `/setup`, enter the setup token, a username and a
-password (minimum 12 characters). Then create an endpoint and send a request to its ingress URL.
+Open the URL. On first start PostHook redirects to `/setup`, where you create the single owner
+account (username and a password of at least 12 characters). After that, sign in at `/login`.
+Then create an endpoint and send a request to its ingress URL. Complete first-run setup before
+exposing a private instance to an untrusted network.
 
 `blood run` works the same way (`POSTHOOK_*` env). Run `cd ui && npm run check && npm run test:unit`
 for frontend checks; `blood check`, `blood test`, `blood lint`, and `blood build` for the backend.
@@ -55,24 +56,54 @@ for frontend checks; `blood check`, `blood test`, `blood lint`, and `blood build
 | `POSTHOOK_WEB_DIR` | `ui/build` | Static console build directory. |
 | `POSTHOOK_BASE_URL` | `http://127.0.0.1:<port>` | Externally reachable origin, used on first start to seed Settings → Base URL. Later changes go through Settings. |
 | `POSTHOOK_PUBLIC` | `0` | Set `1`/`true` for public mode: no authentication, no setup, no CSRF. `POSTHOOK_ACCESS=public` is also accepted. |
-| `POSTHOOK_SETUP_TOKEN` | random, printed at first start | One-time owner setup token. Required while no owner exists (private mode). |
 | `POSTHOOK_MASTER_KEY` | generated file `<db>.master.key` | 32-byte key, base64 or base64url. Encrypts endpoint/destination secrets and extra headers at rest. Back it up separately from the database. |
 
-CLI: `posthook` runs the server, `posthook --version` prints the version, and
-`printf '%s\n' 'new-password' | posthook reset-password [username]` resets the owner password and
-revokes all sessions (uses `POSTHOOK_DB`).
+CLI: `ph` or `ph serve` runs the server, `ph --version` prints the version, and
+`printf '%s\n' 'new-password' | ph reset-password [username]` resets the owner password and
+revokes all sessions (uses `POSTHOOK_DB`). `ph help` lists the management CLI.
+
+## CLI
+
+The same binary is also a management CLI over the HTTP API. It works in public mode without
+credentials and in private mode with an API key (create one under **API keys** in the console).
+
+```sh
+export POSTHOOK_URL=http://127.0.0.1:8787
+export POSTHOOK_API_KEY=phk_...          # omit in public mode; or pass --api-key
+
+ph status
+ph overview
+ph endpoints create "Stripe production" --preset stripe
+ph endpoints list
+ph events --endpoint ep_...
+ph events get evt_...
+ph events replay evt_...
+ph deliveries --status dead
+ph dead-letters retry dlv_...
+ph destinations test dst_...
+ph keys create "CI runner" --preset operator
+ph settings
+ph api GET /api/v1/overview
+
+# Send a test webhook to an ingress slug or full URL (development/testing)
+ph send my-endpoint --body '{"hello":"world"}' --header "X-Event: test"
+```
+
+Output is JSON so it composes with shell tooling and `jq`. Global options: `--url` (overrides
+`POSTHOOK_URL`, then `POSTHOOK_BASE_URL`, then `http://127.0.0.1:$POSTHOOK_PORT`) and `--api-key`
+(overrides `POSTHOOK_API_KEY`).
 
 ## What is implemented (v0.1)
 
 - **Access modes:** private (default) and public (`POSTHOOK_PUBLIC=1` or `POSTHOOK_ACCESS=public`).
-  Private mode has first-run setup token, owner sign-in/out, Argon2id passwords, `HttpOnly; SameSite=Lax`
+  Private mode has first-run owner sign-up, owner sign-in/out, Argon2id passwords, `HttpOnly; SameSite=Lax`
   session cookie (`Secure` when Base URL is `https://`), CSRF token + Origin check for cookie
   mutations, API keys (`phk_<prefix>_<secret>`) with `read`, `replay`, `manage`, `keys` scopes,
   expiry and revocation. Public mode disables authentication entirely: the API is open, the console
   opens straight to the overview, and `/setup`/`/login` redirect there. Tokens are stored hashed;
   secrets are sealed with AES-256-GCM and only revealed once at creation/rotation.
 - **Endpoints:** create/list/get/patch/delete (typed slug confirmation), pause/resume, unique
-  `/in/{slug}` ingress URLs, request verification presets **Posthook**, **GitHub**, **Stripe** and
+  `/in/{slug}` ingress URLs, request verification presets **PostHook**, **GitHub**, **Stripe** and
   **none**, signing secret generation/rotation with previous-secret grace window, reject-invalid
   toggle, synthetic test-event endpoint.
 - **Ingress:** any method accepted at `/in/{slug}`; exact raw bytes, headers, query, method and
@@ -110,7 +141,10 @@ revokes all sessions (uses `POSTHOOK_DB`).
   icons, locally bundled Barlow + IBM Plex Mono), setup/login, onboarding, overview, endpoints and
   event inspector, route/filter editor, destinations, deliveries/attempts, dead letters, API keys,
   settings, keyboard shortcuts, offline banner and safe shell service worker.
-  Public mode opens directly, hides setup/login/sign-out and marks the instance as "Public mode".
+  Public mode opens directly and hides setup/login/sign-out without showing mode labels in the console.
+- **CLI:** management CLI on the same binary for status, endpoints, events, replays, deliveries,
+  dead letters, routes, destinations, API keys, settings, generic API calls, and ingress test sends;
+  works in public mode without keys and in private mode with scoped API keys.
 - **Operations:** `/healthz`, `/readyz`, security headers with CSP hashes generated from the build
   (`ui/build/csp-hashes.json`), static SPA fallback to `200.html`, retention purge for expired
   events and dead letters (background tick), graceful shutdown draining up to 5 s.
@@ -137,7 +171,7 @@ Key files under `src/`: `db.blood` (schema + settings + rows), `security.blood` 
 AES-GCM sealing, tokens, URL/SSRF checks), `filters.blood` (filter evaluation + envelope),
 `ingest.blood` (ingress + event transaction), `delivery.blood` (outbound attempts + workers),
 `auth.blood` (sessions + auth), `stream.blood` (SSE publishers), `api*.blood` (management API),
-`web.blood` (Exchange routes + static), `main.blood` (config, wiring, CLI). See
+`web.blood` (Exchange routes + static), `cli.blood` (management CLI), `main.blood` (config, wiring). See
 [`docs/API.md`](./docs/API.md) for the exact JSON API and SSE contract.
 
 ## Security and limits
@@ -154,8 +188,9 @@ AES-GCM sealing, tokens, URL/SSRF checks), `filters.blood` (filter evaluation + 
   `allow_http`/`allow_private_ips` enabled so those validated targets work; DNS names are resolved
   by the HTTP client and not pinned/checked against private ranges. Treat destination creation as
   an owner-only trusted action until that is hardened.
-- **Not enforced in v0.1:** per-endpoint ingress rate limit setting, login brute-force rate
-  limiting, and API-key `last_used_at` updates.
+- **Rate limits:** ingress rate limiting is in-memory per endpoint (resets on restart), and
+  login/setup attempts are rate limited per process. **Not enforced in v0.1:** API-key
+  `last_used_at` updates.
 - **Live stream:** SSE is an in-memory hub inside the single process (no cross-process fan-out, no
   `Last-Event-ID` replay). On reconnect the console resyncs through the REST API; events arriving
   while disconnected are not replayed over the stream.
@@ -180,7 +215,7 @@ AES-GCM sealing, tokens, URL/SSRF checks), `filters.blood` (filter evaluation + 
 blood check
 blood test
 blood lint
-blood build posthook.main -o posthook
+blood build posthook.main -o ph
 
 cd ui
 npm run check

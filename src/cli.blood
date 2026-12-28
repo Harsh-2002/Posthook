@@ -1,0 +1,505 @@
+namespace posthook
+
+struct CliResult {
+    pub ok: bool,
+    pub status: u16,
+    pub body: str,
+}
+
+fn cli_env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) { v } else { fallback.clone() }
+}
+
+fn cli_args() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    let more: bool = true
+    while more {
+        if std.sys.Env.arg(i) is .Some(a) {
+            out.push(a)
+            i += 1
+        } else {
+            more = false
+        }
+    }
+    out
+}
+
+fn cli_flag(args: Vec<str>, name: str) -> bool {
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == name { return true }
+        i += 1
+    }
+    false
+}
+
+fn cli_flag_value(args: Vec<str>, name: str) -> Option<str> {
+    let i: u64 = 0
+    while i + 1 < args.len() {
+        if args[i] == name { return .Some(args[i + 1].clone()) }
+        i += 1
+    }
+    .None
+}
+
+fn cli_flag_values(args: Vec<str>, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i + 1 < args.len() {
+        if args[i] == name {
+            out.push(args[i + 1].clone())
+            i += 2
+        } else {
+            i += 1
+        }
+    }
+    out
+}
+
+fn cli_is_value_flag(flag: str) -> bool {
+    flag == "--url"
+        || flag == "--api-key"
+        || flag == "--body"
+        || flag == "--slug"
+        || flag == "--preset"
+        || flag == "--endpoint"
+        || flag == "--destination"
+        || flag == "--status"
+        || flag == "--method"
+        || flag == "--signature"
+        || flag == "--search"
+        || flag == "--limit"
+        || flag == "--name"
+        || flag == "--header"
+}
+
+fn cli_positionals(args: Vec<str>, start: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = start
+    while i < args.len() {
+        let a: str = args[i].clone()
+        if a.starts_with("--") {
+            if cli_is_value_flag(a.clone()) && i + 1 < args.len() {
+                i += 2
+            } else {
+                i += 1
+            }
+            continue
+        }
+        out.push(a)
+        i += 1
+    }
+    out
+}
+
+fn cli_base_url(args: Vec<str>) -> str needs { std.sys.Env } {
+    let raw: str = if cli_flag_value(args.clone(), "--url") is .Some(u) {
+        u
+    } else if std.sys.Env.var("POSTHOOK_URL") is .Some(u) {
+        u
+    } else if std.sys.Env.var("POSTHOOK_BASE_URL") is .Some(u) {
+        u
+    } else {
+        "http://127.0.0.1:${cli_env_or("POSTHOOK_PORT", "8787")}".clone()
+    }
+    let trimmed: str = raw.trim()
+    let end: u64 = trimmed.len()
+    while end > 0 {
+        if trimmed.byte(end - 1) == '/' {
+            end -= 1
+        } else {
+            break
+        }
+    }
+    trimmed[0..end].clone()
+}
+
+fn cli_api_key(args: Vec<str>) -> Option<str> needs { std.sys.Env } {
+    let value: Option<str> = if cli_flag_value(args.clone(), "--api-key") is .Some(k) {
+        .Some(k)
+    } else {
+        std.sys.Env.var("POSTHOOK_API_KEY")
+    }
+    if value is .Some(k) {
+        if k.len() > 0 { return .Some(k) }
+    }
+    .None
+}
+
+fn cli_hex_digit(n: u64) -> str {
+    if n < 10 { "${n}" } else {
+        let letters: str = "ABCDEF"
+        letters[n - 10..n - 9].clone()
+    }
+}
+
+fn cli_pct_encode(s: str) -> str {
+    let out: str = std.text.with_capacity(s.len() + 8)
+    let bytes: [u8] = s
+    for i in 0..bytes.len {
+        let b: u8 = bytes[i]
+        let unreserved: bool = (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '~'
+        if unreserved {
+            out.push_scalar(b.to_u32())
+        } else {
+            out.push("%")
+            out.push(cli_hex_digit((b >> 4u8).to_u64()))
+            out.push(cli_hex_digit((b & 15u8).to_u64()))
+        }
+    }
+    out
+}
+
+fn cli_add_query(move url: str, key: str, value: Option<str>) -> str {
+    if value is .Some(v) {
+        if v.len() > 0 {
+            let sep: str = if url.contains("?") { "&" } else { "?" }
+            return "${url}${sep}${key}=${cli_pct_encode(v)}"
+        }
+    }
+    url
+}
+
+fn cli_header_pairs(args: Vec<str>) -> Result<Vec<HeaderPair>, str> {
+    let out: Vec<HeaderPair> = []
+    let values: Vec<str> = cli_flag_values(args, "--header")
+    for raw in values {
+        let item: str = raw.trim()
+        let colon: u64 = item.find(":") catch { std.NotFound {} => return .Err("Headers must use the form 'Name: Value'.") }
+        if colon == 0 {
+            return .Err("Headers must use the form 'Name: Value'.")
+        }
+        let name: str = item[0..colon].trim()
+        let value: str = item[colon + 1..item.len()].trim()
+        if name.len() == 0 { return .Err("Headers must use the form 'Name: Value'.") }
+        out.push(HeaderPair { name: name.clone(), value: value.clone() })
+    }
+    .Ok(out)
+}
+
+fn cli_http(method: str, url: str, api_key: Option<str>, body: Option<str>, move headers: Vec<HeaderPair>) -> CliResult needs { http.Client } {
+    let upper: str = std.text.upper(method)
+    let req0: http.ClientRequest = if upper == "POST" {
+        http.ClientRequest.post(url)
+    } else if upper == "PUT" {
+        http.ClientRequest.put(url)
+    } else if upper == "PATCH" {
+        http.ClientRequest.patch(url)
+    } else if upper == "DELETE" {
+        http.ClientRequest.delete(url)
+    } else if upper == "HEAD" {
+        http.ClientRequest.head(url)
+    } else {
+        http.ClientRequest.get(url)
+    }
+    let req1: http.ClientRequest = if body is .Some(b) {
+        req0.with_json_body(b)
+    } else {
+        req0
+    }
+    let timeout: http.ClientTimeout = http.ClientTimeout { connect_ms: 5_000, headers_ms: 30_000, total_ms: 60_000, idle_ms: 30_000 }
+    let req: http.ClientRequest = req1.with_timeout(timeout).with_max_response_bytes(4_194_304)
+    let hs: Vec<HeaderPair> = headers
+    if api_key is .Some(k) {
+        hs.push(HeaderPair { name: "Authorization", value: "Bearer ${k}" })
+    }
+    let hi: u64 = 0
+    while hi < hs.len() {
+        let hn: str = hs[hi].name.clone()
+        let hv: str = hs[hi].value.clone()
+        let next_req: http.ClientRequest = req.with_header(hn, hv) catch {
+            http.InvalidHeader.EmptyName
+                | http.InvalidHeader.BadNameByte { .. }
+                | http.InvalidHeader.BadValueByte { .. }
+                | http.InvalidHeader.EmptyBearerToken => return CliResult { ok: false, status: 0, body: "Request header is not valid." }
+        }
+        req = next_req
+        hi += 1
+    }
+    let resp: http.ClientResponse = http.Client.execute(req) catch {
+        http.ClientError.Request { method, url, kind } => return CliResult { ok: false, status: 0, body: "Request failed: ${url}" }
+        http.ClientError.Response { method, url, status, headers, body, kind } => return CliResult { ok: false, status: status, body: "HTTP ${status}" }
+    }
+    let raw: [u8] = resp.body.view_of()
+    let text: str = std.bytes.to_str(raw) catch {
+        std.Malformed { .. } => return CliResult { ok: false, status: resp.status, body: "Response body is not valid UTF-8." }
+    }
+    let ok: bool = resp.status >= 200 && resp.status < 300
+    CliResult { ok, status: resp.status, body: text }
+}
+
+fn cli_json_str(s: str) -> str {
+    std.json.encode<str>(s)
+}
+
+fn cli_body_from(args: Vec<str>, fallback: str) -> str {
+    if cli_flag_value(args, "--body") is .Some(b) { b } else { fallback.clone() }
+}
+
+fn cli_print(result: CliResult) -> u8 needs { std.sys.Stdio } {
+    if result.ok {
+        if result.body.len() > 0 {
+            std.sys.Stdio.write_out(result.body.clone()) ?? ()
+            std.sys.Stdio.write_out("\n") ?? ()
+        }
+        0u8
+    } else {
+        std.sys.Stdio.eprintln(result.body.clone())
+        1u8
+    }
+}
+
+fn cli_help() -> u8 needs { std.sys.Stdio } {
+    let text: str = """
+PostHook CLI (`ph`)
+
+Usage:
+  ph [serve]                 Start the webhook server (default)
+  ph status                  Server health and version
+  ph overview                Instance overview and recent activity
+  ph endpoints [list]        List endpoints
+  ph endpoints get <id>      Show an endpoint
+  ph endpoints create <name> [--slug s] [--preset posthook|github|stripe|none]
+  ph endpoints delete <id> --slug <slug>
+  ph endpoints test <id> [--body JSON]
+  ph events [list] [--endpoint id] [--method m] [--signature state] [--search q] [--limit n]
+  ph events get <id>
+  ph events replay <id> [--body JSON]
+  ph deliveries [list] [--status s] [--endpoint id] [--destination id] [--limit n]
+  ph deliveries get <id>
+  ph deliveries retry <id>
+  ph deliveries stop <id>
+  ph dead-letters [list] [--endpoint id] [--destination id] [--limit n]
+  ph dead-letters retry <id>...
+  ph dead-letters delete <id>...
+  ph routes [list] [--endpoint id]
+  ph routes get <id>
+  ph routes delete <id>
+  ph destinations [list]
+  ph destinations get <id>
+  ph destinations test <id>
+  ph destinations pause <id>
+  ph destinations resume <id>
+  ph destinations delete <id>
+  ph keys [list]
+  ph keys create <name> [--preset read|operator|admin]
+  ph keys revoke <id>
+  ph settings [--body JSON]
+  ph api <METHOD> <path> [--body JSON]
+  ph send <slug|url> [--method POST] [--body JSON] [--header "Name: Value"]
+  ph reset-password [username]
+  ph version | --version
+
+Options:
+  --url URL        Server base URL (default: POSTHOOK_URL, POSTHOOK_BASE_URL, or http://127.0.0.1:PORT)
+  --api-key KEY    API key for private instances (default: POSTHOOK_API_KEY). Not needed in public mode.
+  Output is JSON; pipe to jq or a script for custom formatting.
+"""
+    std.sys.Stdio.write_out(text) ?? ()
+    0u8
+}
+
+fn cli_run(args: Vec<str>, base: str, key: Option<str>) -> CliResult needs { http.Client, std.sys.Env } {
+    let cmd: str = args[0].clone()
+    let pos: Vec<str> = cli_positionals(args.clone(), 1)
+    let sub: str = if pos.len() > 0 { pos[0].clone() } else { "" }
+    if cmd == "status" {
+        return cli_http("GET", "${base}/healthz", key, .None, [])
+    }
+    if cmd == "overview" {
+        return cli_http("GET", "${base}/api/v1/overview", key, .None, [])
+    }
+    if cmd == "endpoints" {
+        if sub == "" || sub == "list" {
+            return cli_http("GET", "${base}/api/v1/endpoints", key, .None, [])
+        }
+        if sub == "create" {
+            if pos.len() < 2 { return CliResult { ok: false, status: 0, body: "Usage: ph endpoints create <name> [--slug s] [--preset p]" } }
+            let name: str = pos[1].clone()
+            let preset: str = if cli_flag_value(args.clone(), "--preset") is .Some(p) { p } else { "posthook" }
+            let out: str = std.text.with_capacity(128)
+            out.push("{\"name\":")
+            out.push(cli_json_str(name))
+            out.push(",\"verification_preset\":")
+            out.push(cli_json_str(preset))
+            if cli_flag_value(args.clone(), "--slug") is .Some(s) {
+                out.push(",\"slug\":")
+                out.push(cli_json_str(s))
+            }
+            out.push("}")
+            return cli_http("POST", "${base}/api/v1/endpoints", key, .Some(out), [])
+        }
+        if sub == "get" && pos.len() >= 2 {
+            return cli_http("GET", "${base}/api/v1/endpoints/${pos[1]}", key, .None, [])
+        }
+        if sub == "delete" && pos.len() >= 2 {
+            let slug: Option<str> = cli_flag_value(args.clone(), "--slug")
+            if slug is .None { return CliResult { ok: false, status: 0, body: "Usage: ph endpoints delete <id> --slug <slug>" } }
+            let slug_value: str = slug ?? ""
+            let body: str = "{\"confirm_slug\":${cli_json_str(slug_value)}}"
+            return cli_http("DELETE", "${base}/api/v1/endpoints/${pos[1]}", key, .Some(body), [])
+        }
+        if sub == "test" && pos.len() >= 2 {
+            let body: str = cli_body_from(args.clone(), "{}")
+            return cli_http("POST", "${base}/api/v1/endpoints/${pos[1]}/test-event", key, .Some(body), [])
+        }
+        return CliResult { ok: false, status: 0, body: "Unknown endpoints command. Run 'posthook help'." }
+    }
+    if cmd == "events" {
+        if sub == "" || sub == "list" {
+            let url: str = "${base}/api/v1/events"
+            let u1: str = cli_add_query(url, "endpoint_id", cli_flag_value(args.clone(), "--endpoint"))
+            let u2: str = cli_add_query(u1, "method", cli_flag_value(args.clone(), "--method"))
+            let u3: str = cli_add_query(u2, "signature_state", cli_flag_value(args.clone(), "--signature"))
+            let u4: str = cli_add_query(u3, "q", cli_flag_value(args.clone(), "--search"))
+            let u5: str = cli_add_query(u4, "limit", cli_flag_value(args.clone(), "--limit"))
+            return cli_http("GET", u5, key, .None, [])
+        }
+        if sub == "get" && pos.len() >= 2 {
+            return cli_http("GET", "${base}/api/v1/events/${pos[1]}", key, .None, [])
+        }
+        if sub == "replay" && pos.len() >= 2 {
+            let body: str = cli_body_from(args.clone(), "{}")
+            return cli_http("POST", "${base}/api/v1/events/${pos[1]}/replay", key, .Some(body), [])
+        }
+        return CliResult { ok: false, status: 0, body: "Unknown events command. Run 'posthook help'." }
+    }
+    if cmd == "deliveries" {
+        if sub == "" || sub == "list" {
+            let url: str = "${base}/api/v1/deliveries"
+            let u1: str = cli_add_query(url, "status", cli_flag_value(args.clone(), "--status"))
+            let u2: str = cli_add_query(u1, "endpoint_id", cli_flag_value(args.clone(), "--endpoint"))
+            let u3: str = cli_add_query(u2, "destination_id", cli_flag_value(args.clone(), "--destination"))
+            let u4: str = cli_add_query(u3, "limit", cli_flag_value(args.clone(), "--limit"))
+            return cli_http("GET", u4, key, .None, [])
+        }
+        if sub == "get" && pos.len() >= 2 {
+            return cli_http("GET", "${base}/api/v1/deliveries/${pos[1]}", key, .None, [])
+        }
+        if sub == "retry" && pos.len() >= 2 {
+            return cli_http("POST", "${base}/api/v1/deliveries/${pos[1]}/retry", key, .None, [])
+        }
+        if sub == "stop" && pos.len() >= 2 {
+            return cli_http("POST", "${base}/api/v1/deliveries/${pos[1]}/stop", key, .None, [])
+        }
+        return CliResult { ok: false, status: 0, body: "Unknown deliveries command. Run 'posthook help'." }
+    }
+    if cmd == "dead-letters" {
+        if sub == "" || sub == "list" {
+            let url: str = "${base}/api/v1/deliveries?status=dead"
+            let u1: str = cli_add_query(url, "endpoint_id", cli_flag_value(args.clone(), "--endpoint"))
+            let u2: str = cli_add_query(u1, "destination_id", cli_flag_value(args.clone(), "--destination"))
+            let u3: str = cli_add_query(u2, "limit", cli_flag_value(args.clone(), "--limit"))
+            return cli_http("GET", u3, key, .None, [])
+        }
+        if (sub == "retry" || sub == "delete") && pos.len() >= 2 {
+            let out: str = std.text.with_capacity(96)
+            out.push("{\"delivery_ids\":[")
+            let i: u64 = 1
+            while i < pos.len() {
+                if i > 1 { out.push(",") }
+                out.push(cli_json_str(pos[i].clone()))
+                i += 1
+            }
+            out.push("]}")
+            let path: str = if sub == "retry" { "retry" } else { "delete" }
+            return cli_http("POST", "${base}/api/v1/dead-letters/${path}", key, .Some(out), [])
+        }
+        return CliResult { ok: false, status: 0, body: "Unknown dead-letters command. Run 'posthook help'." }
+    }
+    if cmd == "routes" {
+        if sub == "" || sub == "list" {
+            let url: str = cli_add_query("${base}/api/v1/routes", "endpoint_id", cli_flag_value(args.clone(), "--endpoint"))
+            return cli_http("GET", url, key, .None, [])
+        }
+        if sub == "get" && pos.len() >= 2 {
+            return cli_http("GET", "${base}/api/v1/routes/${pos[1]}", key, .None, [])
+        }
+        if sub == "delete" && pos.len() >= 2 {
+            return cli_http("DELETE", "${base}/api/v1/routes/${pos[1]}", key, .None, [])
+        }
+        return CliResult { ok: false, status: 0, body: "Unknown routes command. Run 'posthook help'." }
+    }
+    if cmd == "destinations" {
+        if sub == "" || sub == "list" {
+            return cli_http("GET", "${base}/api/v1/destinations", key, .None, [])
+        }
+        if pos.len() >= 2 {
+            if sub == "get" { return cli_http("GET", "${base}/api/v1/destinations/${pos[1]}", key, .None, []) }
+            if sub == "test" { return cli_http("POST", "${base}/api/v1/destinations/${pos[1]}/test", key, .None, []) }
+            if sub == "pause" { return cli_http("POST", "${base}/api/v1/destinations/${pos[1]}/pause", key, .None, []) }
+            if sub == "resume" { return cli_http("POST", "${base}/api/v1/destinations/${pos[1]}/resume", key, .None, []) }
+            if sub == "delete" { return cli_http("DELETE", "${base}/api/v1/destinations/${pos[1]}", key, .None, []) }
+        }
+        return CliResult { ok: false, status: 0, body: "Unknown destinations command. Run 'posthook help'." }
+    }
+    if cmd == "keys" {
+        if sub == "" || sub == "list" {
+            return cli_http("GET", "${base}/api/v1/api-keys", key, .None, [])
+        }
+        if sub == "create" && pos.len() >= 2 {
+            let name: str = pos[1].clone()
+            let preset: str = if cli_flag_value(args.clone(), "--preset") is .Some(p) { p } else { "operator" }
+            let body: str = "{\"name\":${cli_json_str(name)},\"preset\":${cli_json_str(preset)}}"
+            return cli_http("POST", "${base}/api/v1/api-keys", key, .Some(body), [])
+        }
+        if sub == "revoke" && pos.len() >= 2 {
+            return cli_http("POST", "${base}/api/v1/api-keys/${pos[1]}/revoke", key, .None, [])
+        }
+        return CliResult { ok: false, status: 0, body: "Unknown keys command. Run 'posthook help'." }
+    }
+    if cmd == "settings" {
+        if cli_flag_value(args.clone(), "--body") is .Some(b) {
+            return cli_http("PATCH", "${base}/api/v1/settings", key, .Some(b), [])
+        }
+        return cli_http("GET", "${base}/api/v1/settings", key, .None, [])
+    }
+    if cmd == "api" {
+        if pos.len() < 2 {
+            return CliResult { ok: false, status: 0, body: "Usage: ph api <METHOD> <path> [--body JSON]" }
+        }
+        let method: str = pos[0].clone()
+        let path: str = pos[1].clone()
+        let url: str = if path.starts_with("http://") || path.starts_with("https://") {
+            path
+        } else if path.starts_with("/api/v1") {
+            "${base}${path}"
+        } else if path.starts_with("/") {
+            "${base}/api/v1${path}"
+        } else {
+            "${base}/api/v1/${path}"
+        }
+        return cli_http(method, url, key, cli_flag_value(args, "--body"), [])
+    }
+    if cmd == "send" {
+        if pos.len() < 1 {
+            return CliResult { ok: false, status: 0, body: "Usage: ph send <slug|url> [--method POST] [--body JSON] [--header \"Name: Value\"]" }
+        }
+        let target: str = pos[0].clone()
+        let url: str = if target.starts_with("http://") || target.starts_with("https://") {
+            target
+        } else {
+            "${base}/in/${target}"
+        }
+        let method: str = if cli_flag_value(args.clone(), "--method") is .Some(m) { m } else { "POST" }
+        let body: str = cli_body_from(args.clone(), "{\"test\":true}")
+        let headers_res: Result<Vec<HeaderPair>, str> = cli_header_pairs(args)
+        match headers_res {
+            .Ok(headers) => return cli_http(method, url, .None, .Some(body), headers),
+            .Err(msg) => return CliResult { ok: false, status: 0, body: msg },
+        }
+    }
+    CliResult { ok: false, status: 0, body: "Unknown command. Run 'posthook help'." }
+}
+
+pub fn run_cli() -> u8 needs { std.sys.Env, std.sys.Stdio, http.Client } {
+    let args: Vec<str> = cli_args()
+    if args.len() == 0 { return cli_help() }
+    let cmd: str = args[0].clone()
+    if cmd == "help" || cmd == "--help" || cmd == "-h" { return cli_help() }
+    let base: str = cli_base_url(args.clone())
+    let key: Option<str> = cli_api_key(args.clone())
+    let result: CliResult = cli_run(args, base, key)
+    cli_print(result)
+}

@@ -49,7 +49,7 @@
 <Dialog
 	bind:open
 	title="Replay {pluralize(count, 'event')}?"
-	description="Posthook queues new deliveries for each event using the routes enabled now. Original deliveries aren't changed."
+	description="PostHook queues new deliveries for each event using the routes enabled now. Original deliveries aren't changed."
 	{onclose}
 	{busy}
 >

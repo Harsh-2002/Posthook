@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Posthook tokens — Signal Ledger
+   PostHook tokens — Signal Ledger
    Layer 1: primitives (raw values, never used by components)
    Layer 2: semantic roles (the only API components consume)
    Theme: /theme.js resolves system|light|dark pre-paint into

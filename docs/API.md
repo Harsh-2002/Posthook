@@ -1,8 +1,8 @@
-# Posthook API contract (v0.1)
+# PostHook API contract (v0.1)
 
 ## Access modes
 
-Posthook runs in one of two modes selected by environment at startup:
+PostHook runs in one of two modes selected by environment at startup:
 
 - **Private (default):** owner setup/sign-in and scoped API keys are required. `GET /api/v1/session` returns `setup_required`, `signed_in`, or `signed_out`.
 - **Public (`POSTHOOK_PUBLIC=1` / `POSTHOOK_PUBLIC=true`, or `POSTHOOK_ACCESS=public`):** no authentication and no CSRF requirement. `GET /api/v1/session` returns `{"state":"public"}`. The console opens directly on the overview; `/setup` and `/login` redirect there. `POST /api/v1/setup` returns `409 setup_disabled`, `POST /api/v1/session` returns `403 auth_disabled`. Every management API route is available without a cookie or key.
@@ -41,7 +41,7 @@ The server sends a heartbeat comment every 15 s and does not replay missed frame
 ## Session / setup
 
 - `GET /api/v1/session` (public) → `{state:"setup_required"|"signed_in"|"signed_out"|"public", user?: {id,username}, csrf_token?: string}`
-- `POST /api/v1/setup` `{setup_token, username, password}` → `{user:{id,username}, csrf_token}` + `Set-Cookie` (one-time; only when no owner)
+- `POST /api/v1/setup` `{username, password}` → `{user:{id,username}, csrf_token}` + `Set-Cookie` (one-time; only while no owner exists)
 - `POST /api/v1/session` `{username, password}` → `{user:{id,username}, csrf_token}` + `Set-Cookie`
 - `DELETE /api/v1/session` → 204, clears cookie
 

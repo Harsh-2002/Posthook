@@ -1,13 +1,61 @@
 namespace posthook
 
+pub struct RateBucket {
+    pub key: str,
+    pub window_start_ms: i64,
+    pub count: i64,
+}
+
 pub struct AppState {
     pub version: str,
-    pub setup_token: str,
     pub master_key: Vec<u8>,
     pub web_dir: str,
     pub db_path: str,
     pub csp: str,
     pub public_mode: bool,
+    pub rate: std.sync.Shared<std.sync.Mutex<Vec<RateBucket>>>,
+}
+
+pub fn rate_limit_allow(rate: view std.sync.Shared<std.sync.Mutex<Vec<RateBucket>>>, key: str, limit_rpm: i64, now: i64) -> bool {
+    if limit_rpm <= 0 { return true }
+    let window_start: i64 = now - (now % 60_000)
+    std.sync.Shared.with_mutex(rate, { mut buckets =>
+        let i: u64 = 0
+        let allowed: bool = true
+        let found: bool = false
+        while i < buckets.len() {
+            if buckets[i].key == key {
+                found = true
+                if buckets[i].window_start_ms != window_start {
+                    buckets[i].window_start_ms = window_start
+                    buckets[i].count = 0
+                }
+                if buckets[i].count >= limit_rpm {
+                    allowed = false
+                } else {
+                    buckets[i].count += 1
+                }
+                break
+            }
+            i += 1
+        }
+        if !found {
+            if buckets.len() >= 1024 {
+                let kept: Vec<RateBucket> = []
+                let j: u64 = 0
+                while j < buckets.len() {
+                    if buckets[j].window_start_ms >= window_start {
+                        kept.push(RateBucket { key: buckets[j].key.clone(), window_start_ms: buckets[j].window_start_ms, count: buckets[j].count })
+                    }
+                    j += 1
+                }
+                buckets = kept
+            }
+            buckets.push(RateBucket { key: key.clone(), window_start_ms: window_start, count: 1 })
+            allowed = true
+        }
+        allowed
+    })
 }
 
 @derive(std.Json)
@@ -195,7 +243,6 @@ pub fn session_get(req: http.Request, state: AppState) -> http.Response needs { 
 
 @derive(std.Json)
 struct SetupRequest {
-    setup_token: str,
     username: str,
     password: str,
 }
@@ -229,10 +276,11 @@ pub fn setup_post(req: http.Request, state: AppState) -> http.Response needs { s
     }
     let count: i64 = sql.scalar<i64>("SELECT count(*) FROM users", [])?
     if count > 0 { return api_error(409, "setup_closed", "This instance already has an owner.") }
-    let body: SetupRequest = std.json.decode_bytes<SetupRequest>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with setup_token, username, and password.") }
-    if !ct_eq_str(body.setup_token, state.setup_token) {
-        return api_error(401, "bad_setup_token", "The setup token is not correct.")
+    if !rate_limit_allow(state.rate, "setup", 10, now_ms()) {
+        let resp = api_error(429, "rate_limited", "Too many setup attempts. Retry in a minute.")
+        return resp.with_header("Retry-After", "60")
     }
+    let body: SetupRequest = std.json.decode_bytes<SetupRequest>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with username and password.") }
     let username: str = body.username.trim().clone()
     if !valid_username(username) { return api_error(400, "invalid_username", "Use 1–64 letters, digits, or . _ - @.") }
     if body.password.len() < 12 { return api_error(400, "weak_password", "Password must be at least 12 characters.") }
@@ -240,12 +288,15 @@ pub fn setup_post(req: http.Request, state: AppState) -> http.Response needs { s
     let .Some(password_hash) = ph_opt else { return api_error(500, "hash_failed", "Could not hash the password.") }
     let now: i64 = now_ms()
     let user_id: str = new_id("usr") catch { std.os.Errno { .. } => return api_error(500, "random_failed", "Could not create owner.") }
-    let _ = sql.exec(
-        "INSERT INTO users(id, username, password_hash, created_at_ms, updated_at_ms) VALUES(?, ?, ?, ?, ?)",
-        [sql.text(user_id), sql.text(username), sql.text(password_hash), sql.int(now), sql.int(now)],
+    let inserted: i64 = sql.exec(
+        "INSERT INTO users(id, username, password_hash, created_at_ms, updated_at_ms) SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)",
+        [sql.text(user_id.clone()), sql.text(username.clone()), sql.text(password_hash), sql.int(now), sql.int(now)],
     ) catch {
         sql.Error.UniqueViolation => return api_error(409, "setup_closed", "This instance already has an owner."),
         sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return api_error(500, "internal_error", "Could not create owner."),
+    }
+    if inserted == 0 {
+        return api_error(409, "setup_closed", "This instance already has an owner.")
     }
     let created_opt: Option<CreatedSession> = create_session(user_id)
     let .Some(created) = created_opt else { return api_error(500, "internal_error", "Could not create session.") }
@@ -261,6 +312,10 @@ pub fn login_post(req: http.Request, state: AppState) -> http.Response needs { s
     }
     let body: LoginRequest = std.json.decode_bytes<LoginRequest>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with username and password.") }
     let username: str = req_trim(body.username)
+    if !rate_limit_allow(state.rate, "login:${std.text.lower(username)}", 10, now_ms()) {
+        let resp = api_error(429, "rate_limited", "Too many sign-in attempts. Retry in a minute.")
+        return resp.with_header("Retry-After", "60")
+    }
     let user: Option<UserRow> = sql.query_opt<UserRow>("SELECT * FROM users WHERE username = ?", [sql.text(username)])?
     let .Some(u) = user else { return api_error(401, "invalid_credentials", "Username or password is incorrect.") }
     if !verify_password(body.password, u.password_hash) {

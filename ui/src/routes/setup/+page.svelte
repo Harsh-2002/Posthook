@@ -10,19 +10,16 @@
 	import ThemeControl from '#lib/components/ThemeControl.svelte';
 	import { session } from '#lib/stores/session.svelte.ts';
 	import { setTitle } from '#lib/title.ts';
-	import { validatePassword, validateSetupToken, validateUsername } from '#lib/validation.ts';
+	import { validatePassword, validateUsername } from '#lib/validation.ts';
 
-	setTitle('Create the owner account');
+	setTitle('Create your account');
 
 	let checking = $state(true);
 	let checkError = $state<string | null>(null);
-	let setupToken = $state('');
 	let username = $state('');
 	let password = $state('');
 	let confirm = $state('');
-	let errors = $state<{ token?: string; username?: string; password?: string; confirm?: string }>(
-		{}
-	);
+	let errors = $state<{ username?: string; password?: string; confirm?: string }>({});
 	let formError = $state<string | null>(null);
 	let setupClosed = $state(false);
 	let busy = $state(false);
@@ -53,12 +50,11 @@
 
 	function validate(): boolean {
 		const next: typeof errors = {};
-		next.token = validateSetupToken(setupToken) ?? undefined;
 		next.username = validateUsername(username) ?? undefined;
 		next.password = validatePassword(password) ?? undefined;
 		next.confirm = confirm !== password ? 'Passwords do not match.' : undefined;
 		errors = next;
-		const first = (['token', 'username', 'password', 'confirm'] as const).find((k) => next[k]);
+		const first = (['username', 'password', 'confirm'] as const).find((k) => next[k]);
 		if (first) {
 			document.getElementById(`setup-${first}`)?.focus();
 			return false;
@@ -74,8 +70,7 @@
 		if (!validate()) return;
 		busy = true;
 		try {
-			await session.setup(setupToken, username.trim(), password);
-			setupToken = '';
+			await session.setup(username.trim(), password);
 			password = '';
 			confirm = '';
 			await goto('/', { replace: true });
@@ -90,11 +85,11 @@
 				formError = 'Setup is already complete. Sign in instead.';
 			} else if (apiErr.status === 429) {
 				formError = 'Too many attempts. Try again in 60 seconds.';
-			} else if (apiErr.status === 401 || apiErr.status === 403 || apiErr.status === 400) {
+			} else if (apiErr.status === 400) {
 				formError =
 					apiErr.message && apiErr.code !== 'http_error'
 						? apiErr.message
-						: "That setup token doesn't match. Copy it from the server log and try again.";
+						: 'Check your username and password, then try again.';
 			} else if (apiErr.code === 'network' || apiErr.status === 0) {
 				formError = "Couldn't reach the server. Check your connection and try again.";
 			} else {
@@ -106,7 +101,7 @@
 	}
 </script>
 
-<svelte:head><title>Create the owner account · Posthook</title></svelte:head>
+<svelte:head><title>Create the owner account · PostHook</title></svelte:head>
 
 <div class="auth-shell">
 	<Brand wordmark size={32} />
@@ -120,8 +115,11 @@
 			</div>
 		{:else}
 			<div class="stack-sm">
-				<h1 class="auth-title">Create the owner account</h1>
-				<p class="muted">Set up the single owner account for this Posthook instance.</p>
+				<h1 class="auth-title">Create your account</h1>
+				<p class="muted">
+					PostHook runs privately for a single owner. Create the account you'll use to sign in and
+					manage this instance.
+				</p>
 			</div>
 
 			{#if formError}
@@ -134,17 +132,6 @@
 			{/if}
 
 			<form class="stack" onsubmit={submit} novalidate>
-				<Input
-					id="setup-token"
-					label="Setup token"
-					hint="Find the setup token in the Posthook server log from first start."
-					mono
-					autocomplete="off"
-					spellcheck={false}
-					bind:value={setupToken}
-					error={errors.token}
-					oninput={() => (errors.token = undefined)}
-				/>
 				<Input
 					id="setup-username"
 					label="Username"
@@ -183,10 +170,23 @@
 					Create account
 				</Button>
 			</form>
+			<p class="small muted auth-switch">
+				Already have an account? <a href="/login">Sign in</a>
+			</p>
 		{/if}
 	</main>
 	<footer class="auth-footer">
-		<p>Setup closes permanently once the owner exists.</p>
+		<p>Setup closes once the owner account exists.</p>
 		<ThemeControl name="setup-theme" />
 	</footer>
 </div>
+
+<style>
+	.auth-switch {
+		text-align: center;
+	}
+
+	.auth-switch a {
+		margin-left: var(--space-1);
+	}
+</style>

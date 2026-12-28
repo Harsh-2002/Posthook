@@ -217,7 +217,7 @@ fn combined_headers(
         }
     }
     hs.push(HeaderPair { name: "Content-Type", value: content_type.clone() })
-    hs.push(HeaderPair { name: "User-Agent", value: "Posthook/${VERSION} (+${settings.base_url})".clone() })
+    hs.push(HeaderPair { name: "User-Agent", value: "PostHook/${VERSION} (+${settings.base_url})".clone() })
     hs.push(HeaderPair { name: "X-Posthook-Event", value: event.id.clone() })
     let _ = dest
     if signed {
@@ -496,7 +496,7 @@ pub fn test_destination_row(dest: DestinationRow, master_key: [u8]) -> TestResul
         }
     }
     hs.push(HeaderPair { name: "Content-Type", value: "application/json" })
-    hs.push(HeaderPair { name: "User-Agent", value: "Posthook/${VERSION} (+${settings.base_url})".clone() })
+    hs.push(HeaderPair { name: "User-Agent", value: "PostHook/${VERSION} (+${settings.base_url})".clone() })
     hs.push(HeaderPair { name: "X-Posthook-Test", value: "1" })
     if signed {
         hs.push(HeaderPair { name: settings.timestamp_header.clone(), value: ts_val })

@@ -1,4 +1,4 @@
-/// Posthook: single-node webhook server. Blood backend + SQLite + Svelte operator console.
+/// PostHook: single-node webhook server. Blood backend + SQLite + Svelte operator console.
 Package {
     name: "posthook"
     version: "0.1.0"

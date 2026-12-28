@@ -724,7 +724,7 @@
 	<ConfirmDialog
 		bind:open={sendAgainOpen}
 		title="Send this delivery again?"
-		body={`Posthook will send the same payload to ${hostOf(delivery.destination_url)} now. The destination may process it twice.`}
+		body={`PostHook will send the same payload to ${hostOf(delivery.destination_url)} now. The destination may process it twice.`}
 		confirmLabel="Send again"
 		busyLabel="Starting attempt…"
 		tone="primary"
@@ -735,7 +735,7 @@
 	<ConfirmDialog
 		bind:open={stopOpen}
 		title="Stop retrying this delivery?"
-		body="It moves to dead letters and Posthook won't try again automatically. An attempt already in flight can't be recalled."
+		body="It moves to dead letters and PostHook won't try again automatically. An attempt already in flight can't be recalled."
 		confirmLabel="Stop retries"
 		busyLabel="Stopping…"
 		onconfirm={stopRetries}

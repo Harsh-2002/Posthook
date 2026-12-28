@@ -178,7 +178,7 @@ export function signatureMeta(state: SignatureState): ChipMeta {
 export function presetLabel(preset: string): string {
 	switch (preset) {
 		case 'posthook':
-			return 'Posthook (HMAC-SHA256)';
+			return 'PostHook (HMAC-SHA256)';
 		case 'github':
 			return 'GitHub';
 		case 'stripe':
@@ -193,7 +193,7 @@ export function presetLabel(preset: string): string {
 export function presetShort(preset: string): string {
 	switch (preset) {
 		case 'posthook':
-			return 'Posthook HMAC-SHA256';
+			return 'PostHook HMAC-SHA256';
 		case 'github':
 			return 'GitHub SHA-256';
 		case 'stripe':

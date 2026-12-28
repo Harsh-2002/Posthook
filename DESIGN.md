@@ -1,5 +1,5 @@
 ---
-name: Posthook
+name: PostHook
 description: "Signal Ledger: a daybook-by-light, instrument-rack-by-dark operator console for receiving, inspecting, and delivering webhooks."
 colors:
   light-canvas: "#F1F0EA"
@@ -82,7 +82,7 @@ components:
     height: "22px"
 ---
 
-# Design System: Posthook — "Signal Ledger"
+# Design System: PostHook — "Signal Ledger"
 
 ## 1. Overview
 
@@ -99,7 +99,7 @@ components:
 5. **Hierarchy:** page title and one primary action → the live stream or list → the selected record (inspector/attempt) → metadata and secondary tools.
 6. **Rejects:** card dashboards, hero-metric tiles, fake health scores, gradients, glass blur, neon "hacker" terminal skins, pill-everything, emoji chrome, nested cards, bounce animation, hover-only actions, raw stack traces, and colored status without text.
 
-**What makes it Posthook, not a reskin:** the time-rail rows, the method-chip + mono path pairing, the "receipt stack" inspector, the status vocabulary (Queued → Attempting → Retrying → Delivered / Dead), the Postmark mark (one inbound port fanning out to two outbound ports), and the dispatch-log voice. It borrows no palette, type, shell, or motif from Reader, Buzz, Speak, Orva, Cairn, or firstfinger.
+**What makes it PostHook, not a reskin:** the time-rail rows, the method-chip + mono path pairing, the "receipt stack" inspector, the status vocabulary (Queued → Attempting → Retrying → Delivered / Dead), the Postmark mark (one inbound port fanning out to two outbound ports), and the dispatch-log voice. It borrows no palette, type, shell, or motif from Reader, Buzz, Speak, Orva, Cairn, or firstfinger.
 
 ---
 
@@ -107,8 +107,8 @@ components:
 
 ### 2.1 Name, tone, voice
 
-- **Product name:** Posthook (one word, capital P in prose). **Wordmark:** `posthook` lowercase.
-- **Voice:** calm, exact, dry, operator-to-operator. Short sentences. Sentence case. Real numbers with units. "You" is the operator; the product is "Posthook".
+- **Product name:** PostHook (one word, capital P and H). **Wordmark:** `PostHook`.
+- **Voice:** calm, exact, dry, operator-to-operator. Short sentences. Sentence case. Real numbers with units. "You" is the operator; the product is "PostHook".
 - **Never:** exclamation marks, "Oops", "Uh oh", "Something went wrong", "magic", "supercharge", "seamless", anthropomorphic errors, jokes in destructive flows.
 
 ### 2.2 Mark — "The Fork"
@@ -116,7 +116,7 @@ components:
 One inbound port at the top fans out through a junction into two outbound ports: one request in, many deliveries out. In color, only the inbound port uses the accent; the stem, junction, branches, and outbound ports use `currentColor`.
 
 ```svg
-<svg viewBox="0 0 24 24" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Posthook">
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PostHook">
   <!-- stem and branches -->
   <path d="M12 6V12" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"/>
   <path d="M12 12C12 15.75 4.5 15.25 4.5 19.5" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"/>
@@ -131,7 +131,7 @@ One inbound port at the top fans out through a junction into two outbound ports:
 
 - **Geometry:** 24×24 grid, 2.25 px strokes, no junction blob; a straight stem meets two symmetric cubic branches that land on 4.5×2.5 outbound ports; inbound port 7×4. Keep ≥2 px safe padding on all sides.
 - **Monochrome variant:** every fill/stroke `currentColor` (forced colors, print, one-color contexts).
-- **Lockup:** mark + 8 px gap + lowercase `posthook` in Barlow 600, tracking `-0.02em`; wordmark size = 0.8 × mark height (24 px mark → 19 px wordmark; 32 px mark → 26 px wordmark). No tagline in app chrome. Auth pages may add one plain line: "Sign in to your Posthook instance."
+- **Lockup:** mark + 8 px gap + `PostHook` in Barlow 600, tracking `-0.02em`; wordmark size = 0.8 × mark height (24 px mark → 19 px wordmark; 32 px mark → 26 px wordmark). No tagline in app chrome. Auth pages may add one plain line: "Sign in to your PostHook instance."
 - **Clear space:** at least half the mark height on all sides (12 px for a 24 px mark).
 - **Minimum sizes:** mark 16 px (favicon); UI uses 20 px (mobile top bar/rail) or 24 px (sidebar/auth). Do not stretch, rotate, or recolor outside tokens.
 - **App icon / favicon:** ink `#14191C` rounded-square field; fork in paper `#FAF9F5`; inbound port in dark-theme accent `#FF9862`. Favicon: SVG + 32 px PNG. Apple touch 180 px. PWA 192/512 `any` + 512 `maskable` (mark scaled to 56% of canvas, centered inside the 80% safe zone). No text in icons.
@@ -400,7 +400,7 @@ Auth: /setup, /login · PWA: /offline.html
 - **Desktop sidebar (≥1024 px, 232 px):** brand row (mark + wordmark, links to `/`); "Jump to… ⌘K" palette button (search-like, 36 px); primary nav: Overview, Endpoints, Deliveries (live queue count when > 0), Dead letters (danger count when > 0); section label **Configure**: Destinations, API keys; spacer; footer: Settings, account popover (username, Appearance radio System/Light/Dark, Keyboard shortcuts, Sign out). Active destination: `aria-current="page"`, accent-soft background, accent-soft-ink text, 2 px inset start marker, weight 500.
 - **Tablet rail (768–1023 px, 76 px):** mark at top; palette icon button; labelled items (20 px icon + 12 px label): Overview, Endpoints, Deliveries, Dead letters, Destinations, API keys; bottom: Settings and account (opens popover/sheet). `aria-current` and visible active background as above.
 - **Phone (<768 px):** top app bar 56 px (mark link to `/`, Search icon button opening the palette, aria-label "Search and commands") with `padding-top: env(safe-area-inset-top)`; bottom tab bar 56 px + `env(safe-area-inset-bottom)` with four items: Overview, Endpoints, Deliveries, More (icon + 12 px label; active pill behind icon + 600 label + `aria-current="page"`). **More** opens a bottom sheet (native `<dialog>`) listing Dead letters (count), Destinations, API keys, Settings, Keyboard shortcuts, Appearance (System / Light / Dark radios), Sign out — each 48 px row. The More tab shows the active state when the current route belongs to its group. One primary page action lives in the page header (never a floating action button); it stays thumb-reachable via full-width buttons at the top of empty states and forms.
-- **PageHeader:** breadcrumbs (detail routes, 14 px, chevrons; collapsed middle on mobile with full path in the back label), H1 (28 px; 22 px on compact if needed for 320 px fit), optional one-line description (64ch max, ink-soft), action cluster (one primary + secondary/ghost/menu) that wraps beneath the title on compact. One H1 per route; `document.title = "{Page} · Posthook"`.
+- **PageHeader:** breadcrumbs (detail routes, 14 px, chevrons; collapsed middle on mobile with full path in the back label), H1 (28 px; 22 px on compact if needed for 320 px fit), optional one-line description (64ch max, ink-soft), action cluster (one primary + secondary/ghost/menu) that wraps beneath the title on compact. One H1 per route; `document.title = "{Page} · PostHook"`.
 - **Endpoint detail tabs** are links with `aria-current="page"` (Events, Routes with count, Settings) — never ARIA tabs for URL navigation. In-panel tabs (event inspector, settings appearance radio groups) follow ARIA patterns.
 
 ### 6.2 Scrolling, scrollbars, safe areas
@@ -512,7 +512,7 @@ All confirms: explicit verb button (danger solid), Cancel focused initially for 
 | Empty (first use) | Explain the object + primary action (+ secondary docs/snippet). Inline in the section, not a giant card. | "No events yet. Send a request to this endpoint and it will appear here." [Send test event] [Copy URL] |
 | Empty (no results) | Name the active query/filters + "Clear filters". | "No events match these filters." |
 | Error (section) | Inline Alert above the table, existing rows stay if any; Retry button; safe message + request ID copyable? show request ID small mono for support ("Request ID req_…" copy). | "Couldn't load events. The server didn't respond. Try again." |
-| Error (page) | Centered inline EmptyState/ErrorState inside shell; never raw exceptions. | "The server couldn't load this. Try again. If it keeps failing, check the Posthook server logs." |
+| Error (page) | Centered inline EmptyState/ErrorState inside shell; never raw exceptions. | "The server couldn't load this. Try again. If it keeps failing, check the PostHook server logs." |
 | Offline | Banner at top of shell; controls that need the network are disabled with reason "Connect to make changes" (visible, not tooltip-only); SSE shows "Reconnecting…"; Retry action; on reconnect banner clears, status announced once, data refreshes. | "You're offline. Live updates are paused and changes can't be saved." |
 | Not found | Entity vs route 404 with path forward. | "Endpoint not found. It may have been deleted." [Back to endpoints] |
 | Unauthorized / expired | API 401 → redirect `/login?next=<relative>&expired=1`; login shows inline info alert "Your session ended. Sign in again to continue." Client preserves no unsaved secret; dirty forms warn before redirect when expiry is detected early. | |
@@ -526,8 +526,8 @@ All confirms: explicit verb button (danger solid), Cancel focused initially for 
 
 | Route | Job | Layout (compact → expanded) | Primary action | Key states |
 | --- | --- | --- | --- | --- |
-| `/setup` | Create the single owner account with the one-time setup token. | Centered column 400–440 px, mark above, single form. | Create account | Setup closed (→ login), invalid token, short password, rate limited, busy. |
-| `/login` | Sign in; recover from expired session. | Centered column; mark + "Sign in to your Posthook instance."; theme control in footer. | Sign in | Invalid credentials, rate limited, expired notice, offline, redirect to safe `next`. |
+| `/setup` | Create the single owner account. | Centered column 400–440 px, mark above, single form. | Create account | Setup closed (→ login), short password, rate limited, busy. |
+| `/login` | Sign in; recover from expired session. | Centered column; mark + "Sign in to your PostHook instance."; theme control in footer. | Sign in | Invalid credentials, rate limited, expired notice, offline, redirect to safe `next`. |
 | `/` Overview | Answer "what's happening now and what needs attention?" without fake metrics. | Compact stack: signal strip → attention → live events → received chart → outcomes chart → next retries → busiest endpoints. Expanded: signal strip full-width, 7/5 split (live events left; charts/retries/top endpoints right). | New endpoint (or contextual) | Zero endpoints → onboarding; zero events; slow pending; SSE reconnecting; partial aggregate errors stay in their panel. |
 | `/` Onboarding | First-run: create first endpoint and see the first event arrive. | Single column 640 px: "Receive your first event." → 3 numbered steps revealed in place. | Create endpoint → Copy URL / Send test event | Sending, waiting, received, error; skip link to endpoint. |
 | `/endpoints` | Find and manage endpoints. | Stacked rows (not cards): name, slug, status chip, ingress host, 24h events, last event, overflow menu. Search when > 8. | New endpoint (opens dialog → one-time URL/secret panel) | Empty, filtered empty, loading, error, paused rows. |
@@ -600,8 +600,8 @@ Sections: **Name** (input, 60 chars) · **Which events?** (Match all/any radio +
 
 **Auth**
 
-- `/setup` title: "Create the owner account"; hint under token: "Find the setup token in the Posthook server log from first start."; errors: "That setup token doesn't match. Copy it from the server log and try again." · "Passwords need at least 12 characters." · "Usernames use 3–32 lowercase letters, numbers, dots, dashes, or underscores." · "Setup is already complete. Sign in instead."
-- `/login`: title "Sign in to your Posthook instance."; button "Sign in"; errors: "That username and password don't match." · "Too many sign-in attempts. Try again in 60 seconds." · expired alert "Your session ended. Sign in again to continue."; footer: "Forgot password? Run `posthook reset-password` on the server."
+- `/setup` title: "Create your account"; errors: "Passwords need at least 12 characters." · "Usernames use 3–32 lowercase letters, numbers, dots, dashes, or underscores." · "Setup is already complete. Sign in instead."
+- `/login`: title "Sign in to your PostHook instance."; button "Sign in"; errors: "That username and password don't match." · "Too many sign-in attempts. Try again in 60 seconds." · expired alert "Your session ended. Sign in again to continue."; footer: "Forgot password? Run `posthook reset-password` on the server."
 
 **Onboarding**
 
@@ -614,7 +614,7 @@ Sections: **Name** (input, 60 chars) · **Which events?** (Match all/any radio +
 - Endpoints: "No endpoints yet" / "An endpoint gives you a URL that accepts any HTTP request." [Create endpoint]
 - Events: "No events yet" / "Send a request to this endpoint and it will appear here." [Send test event] [Copy URL]; paused variant "This endpoint is paused. Requests get a 503 and aren't stored." [Resume endpoint]; filtered "No events match these filters." [Clear filters]
 - Routes: "No routes yet" / "Routes send matching events to destinations. Events are still stored without one." [Create route]
-- Destinations: "No destinations yet" / "A destination is an HTTPS URL where Posthook sends matching events." [Add destination]
+- Destinations: "No destinations yet" / "A destination is an HTTPS URL where PostHook sends matching events." [Add destination]
 - Deliveries: "No deliveries yet" / "Deliveries appear once an event matches an enabled route."; filtered "No deliveries match these filters." [Clear filters]
 - Dead letters: "No dead letters" / "Deliveries that fail permanently or run out of retries end up here so you can inspect and retry them."
 - API keys: "No API keys yet" / "API keys let scripts and agents use the management API. Ingress URLs don't need a key." [Create API key]
@@ -622,15 +622,15 @@ Sections: **Name** (input, 60 chars) · **Which events?** (Match all/any radio +
 
 **Actions and confirmations**
 
-- Create endpoint dialog: title "New endpoint"; fields Name, Ingress URL (hint "Anyone with this URL can send events unless request verification rejects them."; button "New URL"); select "Request verification" (None / Posthook (HMAC-SHA256) / GitHub / Stripe; hint "A signing secret is generated and shown once after creation." for non-None). Success panel: "Endpoint created" / "Copy this signing secret now. It won't be shown again." [Copy URL] [Copy secret] [Done].
+- Create endpoint dialog: title "New endpoint"; fields Name, Ingress URL (hint "Anyone with this URL can send events unless request verification rejects them."; button "New URL"); select "Request verification" (None / PostHook (HMAC-SHA256) / GitHub / Stripe; hint "A signing secret is generated and shown once after creation." for non-None). Success panel: "Endpoint created" / "Copy this signing secret now. It won't be shown again." [Copy URL] [Copy secret] [Done].
 - Endpoint delete (`alertdialog`): title "Delete endpoint “Stripe production”?" body "This deletes the endpoint, its 2 routes, 12,480 events, and 9,301 deliveries. The ingress URL stops working immediately. This can't be undone." label "Type stripe-production to confirm" buttons "Cancel" / "Delete endpoint".
 - Rotate inbound secret: "Rotate signing secret? The current secret keeps working for 60 minutes so senders can switch. After that, requests signed with it are rejected." button "Rotate secret". If grace is 0: "The current secret stops working immediately." Reveal: "New signing secret" / "Copy this signing secret now. It won't be shown again."
 - Remove secret: "Remove signing secret? Requests will no longer be verified. They'll be stored as Unverified." (If rejecting invalid is on, also: "Requests are still rejected until you turn off Reject invalid requests." — and the UI turns off that toggle with the removal in one confirmed action.)
-- Replay single: "Replay this event?" body "Posthook will queue new deliveries using the 2 enabled routes that match it now: Stripe → Billing API (1), Stripe → Audit log (1)." / zero routes: "No enabled routes match this event. Add a route to send it to a destination." [Go to routes]. button "Replay event" (busy "Replaying…"; result "Replay queued: 3 new deliveries.").
-- Replay bulk: "Replay 3 events?" body "Posthook will queue new deliveries for each event using the routes enabled now. Original deliveries aren't changed." button "Replay 3 events". Result "Replay queued: 5 new deliveries for 3 events." Partial error: "2 events replayed. 1 event has no matching route."
-- Stop retries: "Stop retrying this delivery? It moves to dead letters and Posthook won't try again automatically. An attempt already in flight can't be recalled." button "Stop retries".
-- Send again: "Send this delivery again? Posthook will send the same payload to {host} now. The destination may process it twice." button "Send again".
-- Dead-letter bulk retry: "Retry 3 deliveries? Posthook will try each destination again now: Billing API (2), Audit log (1)." button "Retry 3 deliveries"; result "3 deliveries queued for retry."
+- Replay single: "Replay this event?" body "PostHook will queue new deliveries using the 2 enabled routes that match it now: Stripe → Billing API (1), Stripe → Audit log (1)." / zero routes: "No enabled routes match this event. Add a route to send it to a destination." [Go to routes]. button "Replay event" (busy "Replaying…"; result "Replay queued: 3 new deliveries.").
+- Replay bulk: "Replay 3 events?" body "PostHook will queue new deliveries for each event using the routes enabled now. Original deliveries aren't changed." button "Replay 3 events". Result "Replay queued: 5 new deliveries for 3 events." Partial error: "2 events replayed. 1 event has no matching route."
+- Stop retries: "Stop retrying this delivery? It moves to dead letters and PostHook won't try again automatically. An attempt already in flight can't be recalled." button "Stop retries".
+- Send again: "Send this delivery again? PostHook will send the same payload to {host} now. The destination may process it twice." button "Send again".
+- Dead-letter bulk retry: "Retry 3 deliveries? PostHook will try each destination again now: Billing API (2), Audit log (1)." button "Retry 3 deliveries"; result "3 deliveries queued for retry."
 - Dead-letter delete: "Delete 3 dead letters? Their payloads and attempt logs are removed permanently. This can't be undone." button "Delete 3 dead letters".
 - Destination delete: "Delete destination “Billing API”? It's used by 2 routes: Stripe production, Billing retries. Those routes lose this destination, and any left with none are turned off." button "Delete destination".
 - API key create: "Create API key"; fields Name, Scopes (presets Read-only / Operator / Admin + checkboxes with descriptions), Expires (30 days / 90 days / 1 year / Never). Reveal: "Copy your API key now. It won't be shown again." [Copy key] [Done]. Revoke: "Revoke “CI deploy”? Requests using this key start failing immediately." button "Revoke key".
@@ -641,10 +641,10 @@ Sections: **Name** (input, 60 chars) · **Which events?** (Match all/any radio +
 - Network/section: "Couldn't load events. The server didn't respond. Try again." [Try again] · Save: "Couldn't save. Check your connection and try again. Your changes are still here." · Action: "Couldn't start a retry. Check your connection and try again."
 - Session: "Your session ended. Sign in again to continue."
 - Offline banner: "You're offline. Live updates are paused and changes can't be saved." [Retry]
-- Offline page: "Posthook is offline" / "This page is stored on your device. Events, deliveries, and settings need a connection to your Posthook server." [Try again]
+- Offline page: "PostHook is offline" / "This page is stored on your device. Events, deliveries, and settings need a connection to your PostHook server." [Try again]
 - 404: "Page not found" / "That page doesn't exist, or it was moved." [Go to Overview]
 - Entity missing: "Endpoint not found. It may have been deleted." [Back to endpoints] · "Delivery not found. It may have been deleted." [Back to deliveries] · "Event not found or expired." [Back to endpoint]
-- 500: "The server couldn't load this." / "Try again. If it keeps failing, check the Posthook server log." [Try again]
+- 500: "The server couldn't load this." / "Try again. If it keeps failing, check the PostHook server log." [Try again]
 - Payload notes: "Body isn't valid JSON — showing raw text." · "Payload is 1.2 MiB — showing the first 256 KiB. Download the event for the full body." · "Binary body (128 KiB) — showing the first 4 KiB as hex." · "No body (0 bytes)."
 - Delivery errors: "Connection refused" · "DNS lookup failed" · "TLS handshake failed" · "Timed out after 10 s" · "Redirect not followed (301)" · "400 Bad Request — not retried" · "Event expired — retry unavailable".
 - Settings hints: Base URL "Used in ingress URLs and snippets. Changing it doesn't move your server." · Reject invalid "Requests with a missing or invalid signature get 401 and aren't stored." · Rotation grace "The previous secret stays valid for this long after rotation. Set 0 to disable." · Require secrets "New destinations must have a signing secret. Existing unsigned destinations keep working." · Allow http "Deliveries may target plain http:// URLs on private networks. Use only for local services."
@@ -691,7 +691,7 @@ Sections: **Name** (input, 60 chars) · **Which events?** (Match all/any radio +
   - Token test: parse Appendix A tokens; fail on light/dark semantic key mismatch; fail on any measured pair below floor; fail on raw hex/`--raw-` usage in `src/lib/components`/`src/routes`; fail on `{@html}` / `innerHTML` / `eval` in `src/`.
   - Automated static UI checks for token-policy consistency and PWA shell requirements.
 - **Playwright suites** (against a disposable Blood instance with synthetic fixtures; never production data):
-  1. Auth: setup token flow, closed setup, login errors, rate limit copy, session expiry redirect + safe `next`, logout.
+  1. Auth: first-run sign-up, closed setup, login errors, rate limit copy, session expiry redirect + safe `next`, logout.
   2. Onboarding → first endpoint → copy URL → test event → live arrival → inspector.
   3. Live tail: prepend, pause buffer, resume, scroll anchoring, SSE reconnect (restart server), no focus loss.
   4. Inspector: pretty/raw/hex, invalid JSON note, >256 KiB truncation, headers duplicates, query, fan-out, prev/next, copy/download; XSS fixtures (`<img src=x onerror=…>`, `<script>`, `javascript:` URLs) render inert.
@@ -713,12 +713,12 @@ Sections: **Name** (input, 60 chars) · **Which events?** (Match all/any radio +
 
 **Recommendation:** ship Tier 1 (installable shell + honest offline fallback). Do **not** build Tier 2: cached private events/deliveries on a shared device or queued offline mutations (retry/replay) are security and correctness hazards; every mutation requires a live server acknowledgement.
 
-- **Manifest** (`/manifest.webmanifest`): `name: "Posthook"`, `short_name: "Posthook"`, `description: "Inspect and deliver webhooks from your own server."`, `id: "/"`, `start_url: "/"`, `scope: "/"`, `display: "standalone"`, `background_color: "#0C1012"`, `theme_color: "#12181B"`, icons `192 any`, `512 any`, `512 maskable` (PNG), plus `shortcuts` for Endpoints (`/endpoints`) and Deliveries (`/deliveries`). Linked from `app.html`; `viewport-fit=cover`; `apple-touch-icon` 180 px; runtime `<meta name="theme-color">` swaps `#F1F0EA`/`#0C1012`.
+- **Manifest** (`/manifest.webmanifest`): `name: "PostHook"`, `short_name: "PostHook"`, `description: "Inspect and deliver webhooks from your own server."`, `id: "/"`, `start_url: "/"`, `scope: "/"`, `display: "standalone"`, `background_color: "#0C1012"`, `theme_color: "#12181B"`, icons `192 any`, `512 any`, `512 maskable` (PNG), plus `shortcuts` for Endpoints (`/endpoints`) and Deliveries (`/deliveries`). Linked from `app.html`; `viewport-fit=cover`; `apple-touch-icon` 180 px; runtime `<meta name="theme-color">` swaps `#F1F0EA`/`#0C1012`.
 - **Service worker** (`/sw.js`, build-versioned so bytes change each release):
   - Install: precache hashed build assets (`_app/immutable/*`), `/icons/*`, `/manifest.webmanifest`, and `/offline.html`; skip waiting.
   - Activate: delete only `posthook-shell-*` caches older than current; `clients.claim()`.
   - Fetch: ignore non-GET, cross-origin, range requests; **bypass `/api/*`, `/in/*`, `/auth/*`, `/login`, `/setup`**; hashed static assets cache-first; navigations network-first with fallback to cached `/offline.html` (never cache navigation responses or HTML); unhashed statics (`/theme.js`, manifest, icons) network-first with cache fallback; `/sw.js` network-only.
-  - `offline.html`: self-contained static page with Posthook mark, title "Posthook is offline", explanation, and a "Try again" link to `/` (works without JS; inline `<style>` is allowed by `style-src 'unsafe-inline'`; colors are documented static fallback hexes `#F1F0EA`/`#14191C`/`#BC3A12` with `prefers-color-scheme: dark` pair `#0C1012`/`#E9EEEF`/`#FF9862`; no scripts, no private data, no cached user state).
+  - `offline.html`: self-contained static page with PostHook mark, title "PostHook is offline", explanation, and a "Try again" link to `/` (works without JS; inline `<style>` is allowed by `style-src 'unsafe-inline'`; colors are documented static fallback hexes `#F1F0EA`/`#14191C`/`#BC3A12` with `prefers-color-scheme: dark` pair `#0C1012`/`#E9EEEF`/`#FF9862`; no scripts, no private data, no cached user state).
   - Register only in production builds and secure contexts; first install is not treated as an update.
 - **Update flow:** waiting worker sets `updateReady`; show "A new version is ready." + **Reload** in Settings → About, a slim sidebar footer notice (expanded), and the mobile More sheet. Reload posts `SKIP_WAITING` and reloads once on `controllerchange`. Never auto-apply while `busy` (dirty forms, in-flight mutation, open confirmation, or pending replay); the Reload button is disabled with "Finish your current change first." No reload mid-work, ever.
 - **Offline UX in-app:** `navigator.onLine === false` or SSE disconnected + failed fetch shows the offline banner; write actions are disabled via `aria-disabled` with visible reason "Connect to make changes" (not tooltip-only); SSE shows "Reconnecting…" with backoff; on regaining connection the banner clears, a single polite status announces "Back online", SSE reconnects, and the active query refetches preserving rows.
@@ -732,7 +732,7 @@ Sections: **Name** (input, 60 chars) · **Which events?** (Match all/any radio +
 ### 12.1 Session and auth
 
 - Cookie: `__Host-posthook_session` on HTTPS (name `posthook_session` on localhost HTTP dev) — `HttpOnly; Secure; SameSite=Lax; Path=/` (host-only, no Domain); opaque 256-bit random session ID stored hashed server-side; `Max-Age` idle 7 days, absolute 30 days; rotated on login and password change; server-side invalidation + cleared cookie on POST logout.
-- Setup: one-time setup token (server log / `POSTHOOK_SETUP_TOKEN`), timing-safe comparison, rate limited, permanently closed after owner creation (no race allowing a second owner). Login/setup rate limited per IP + identifier with generic errors and honest retry copy.
+- Setup: first-run owner sign-up, rate limited, permanently closed after owner creation (no race allowing a second owner). Login/setup rate limited per identifier with generic errors and honest retry copy.
 - Passwords: server-side Argon2id (or scrypt/bcrypt with current parameters), minimum 12 characters, no composition rules, paste/password managers allowed; `posthook reset-password` CLI only; no password in logs/URLs.
 - `Cache-Control: no-store` on `/api/*` and HTML; no auth/private HTML in any cache.
 - API keys: `phk_<8-char prefix>_<secret>`, secret shown once and stored hashed; prefix + last4 stored for display; scope and expiry enforced server-side on every request; revocation immediate; last-used timestamp updated asynchronously.
@@ -788,7 +788,7 @@ Cache-Control: no-store                                                 (HTML + 
 ### 12.7 Egress safety (destination deliveries)
 
 - Destination URLs: `https://` required unless the owner enables **Allow http destinations** (default off, warned as local-development only). Reject embedded credentials, non-http(s) schemes, and malformed hosts.
-- Block link-local and cloud-metadata ranges (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, loopback unless explicitly allowed for local dev? Posthook in Docker must reach LAN services; policy: block link-local/metadata always; RFC1918/loopback allowed because this is an operator-owned egress proxy; document clearly). Resolve DNS per attempt and re-check after resolution; no redirect following (3xx = permanent failure surfaced with Location text); per-attempt timeout; response body stored truncated (64 KiB) with size cap; no proxy env inheritance by default.
+- Block link-local and cloud-metadata ranges (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, loopback unless explicitly allowed for local dev? PostHook in Docker must reach LAN services; policy: block link-local/metadata always; RFC1918/loopback allowed because this is an operator-owned egress proxy; document clearly). Resolve DNS per attempt and re-check after resolution; no redirect following (3xx = permanent failure surfaced with Location text); per-attempt timeout; response body stored truncated (64 KiB) with size cap; no proxy env inheritance by default.
 - Ingress: body limit enforced before buffering; oversized → 413; paused → 503 without storage; no request header/body content in server logs by default (only method, path, status, request ID, size, duration).
 - Transform is declarative only: original body or JSON envelope. No template evaluation, no JavaScript, no regex.
 
@@ -916,7 +916,7 @@ web/
 
 ```css
 /* ==========================================================================
-   Posthook tokens — Signal Ledger
+   PostHook tokens — Signal Ledger
    Layer 1: primitives (raw values, never used by components)
    Layer 2: semantic roles (the only API components consume)
    Layer 3: component tokens live beside their component, as thin aliases

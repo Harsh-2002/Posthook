@@ -103,7 +103,7 @@
 	{:else if destinations.length === 0}
 		<div class="panel">
 			<EmptyState icon="destinations" title="No destinations yet">
-				A destination is an HTTPS URL where Posthook sends matching events.
+				A destination is an HTTPS URL where PostHook sends matching events.
 				{#snippet actions()}
 					<a class="btn btn-primary" href="/destinations/new">Add destination</a>
 				{/snippet}

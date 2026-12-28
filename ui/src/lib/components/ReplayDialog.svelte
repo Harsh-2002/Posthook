@@ -95,7 +95,7 @@
 <Dialog
 	bind:open
 	title="Replay this event?"
-	description="Posthook queues new deliveries using the routes enabled now. The original event, deliveries, and attempts aren't changed."
+	description="PostHook queues new deliveries using the routes enabled now. The original event, deliveries, and attempts aren't changed."
 	{onclose}
 	{busy}
 >

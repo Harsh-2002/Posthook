@@ -1,3 +1,5 @@
+import { untrack } from 'svelte';
+
 /**
  * One shared EventSource connection to /api/v1/stream. Screens subscribe with watchStream()
  * and react to pushed server events; there is no interval polling in the console.
@@ -147,7 +149,7 @@ class StreamStore {
 		};
 		this.listeners.add(listener);
 		this.refs += 1;
-		if (!this.source && !this.retryTimer) this.connect();
+		if (!this.source && !this.retryTimer) untrack(() => this.connect());
 		return () => {
 			this.listeners.delete(listener);
 			if (timer) clearTimeout(timer);

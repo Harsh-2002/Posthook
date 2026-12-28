@@ -76,12 +76,12 @@
 	}
 </script>
 
-<svelte:head><title>Sign in · Posthook</title></svelte:head>
+<svelte:head><title>Sign in · PostHook</title></svelte:head>
 
 <div class="auth-shell">
 	<Brand wordmark size={32} />
 	<main class="auth-card" id="main">
-		<h1 class="auth-title">Sign in to your Posthook instance.</h1>
+		<h1 class="auth-title">Sign in to your PostHook instance.</h1>
 
 		{#if expiredNotice}
 			<Alert tone="info">Your session ended. Sign in again to continue.</Alert>
@@ -120,7 +120,7 @@
 		</form>
 	</main>
 	<footer class="auth-footer">
-		<p>Forgot password? Run <code>posthook reset-password</code> on the server.</p>
+		<p>Forgot password? Run <code>ph reset-password</code> on the server.</p>
 		<ThemeControl name="login-theme" />
 	</footer>
 </div>

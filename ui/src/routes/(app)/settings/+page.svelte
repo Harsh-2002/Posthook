@@ -922,7 +922,7 @@
 							</Alert>
 						{/if}
 						<p class="field-hint">
-							Applies to request verification with the Posthook preset and to outbound delivery
+							Applies to request verification with the PostHook preset and to outbound delivery
 							signing. GitHub and Stripe presets use their provider header names.
 						</p>
 						<div class="form-grid cols-2">
@@ -932,7 +932,7 @@
 								mono
 								autocomplete="off"
 								spellcheck={false}
-								hint="Header name for the Posthook preset."
+								hint="Header name for the PostHook preset."
 								value={draft.signature_header}
 								error={errors.signature_header}
 								oninput={(e) => setDraft('signature_header', e.currentTarget.value)}
@@ -943,7 +943,7 @@
 								mono
 								autocomplete="off"
 								spellcheck={false}
-								hint="Header name for the Posthook and Stripe-style presets."
+								hint="Header name for the PostHook and Stripe-style presets."
 								value={draft.timestamp_header}
 								error={errors.timestamp_header}
 								oninput={(e) => setDraft('timestamp_header', e.currentTarget.value)}
@@ -1060,11 +1060,11 @@
 						<dl class="dl-grid cols-2">
 							<div class="dl-item">
 								<dt>Version</dt>
-								<dd>Posthook 0.1.0 · console 0.1.0</dd>
+								<dd>PostHook 0.1.0 · console 0.1.0</dd>
 							</div>
 							<div class="dl-item">
 								<dt>Storage</dt>
-								<dd>Local SQLite on your Posthook server. No third-party requests.</dd>
+								<dd>Local SQLite on your PostHook server. No third-party requests.</dd>
 							</div>
 						</dl>
 
@@ -1081,7 +1081,7 @@
 									{/snippet}
 								</Alert>
 							{:else if pwa.supported}
-								<p class="small muted">Posthook is up to date.</p>
+								<p class="small muted">PostHook is up to date.</p>
 								<div>
 									<Button variant="secondary" size="sm" onclick={() => pwa.checkForUpdate()}>
 										Check for updates
@@ -1099,7 +1099,7 @@
 							<h3 class="section-title">Install app</h3>
 							{#if displayModeStandalone}
 								<p class="small muted">
-									Posthook is installed on this device and running as an app.
+									PostHook is installed on this device and running as an app.
 								</p>
 							{:else if pwa.installAvailable}
 								<Button variant="secondary" size="sm" onclick={() => pwa.promptInstall()}>
@@ -1112,7 +1112,7 @@
 								</p>
 							{:else}
 								<p class="small muted">
-									Use your browser's Install app option (in the address bar or menu) to add Posthook
+									Use your browser's Install app option (in the address bar or menu) to add PostHook
 									to this device.
 								</p>
 							{/if}

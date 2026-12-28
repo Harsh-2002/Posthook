@@ -1,4 +1,4 @@
-/* Posthook service worker (Tier 1 shell only). Generated at build time by scripts/build-sw.mjs.
+/* PostHook service worker (Tier 1 shell only). Generated at build time by scripts/build-sw.mjs.
    Never caches /api/*, /in/*, auth routes, or HTML navigations. */
 const VERSION = '__POSTHOOK_VERSION__';
 const CACHE = 'posthook-shell-' + VERSION;
