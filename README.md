@@ -174,6 +174,33 @@ AES-GCM sealing, tokens, URL/SSRF checks), `filters.blood` (filter evaluation + 
 `web.blood` (Exchange routes + static), `cli.blood` (management CLI), `main.blood` (config, wiring). See
 [`docs/API.md`](./docs/API.md) for the exact JSON API and SSE contract.
 
+## Performance and footprint
+
+SQLite tuning: WAL, `synchronous = NORMAL`, `foreign_keys = ON` and `busy_timeout = 5000` from
+the SQLite layer, plus writer `cache_size = -32768` (32 MiB) and `wal_autocheckpoint = 2000`
+(~8 MiB WAL). The local database is opened in trusted mode for write speed; keep it operator-owned
+(mode `0600`). Event and delivery list queries bound the ordered window first and use the matching
+index so latency stays flat as tables grow.
+
+Measured on a 6 vCPU Debian host with the load generator on the same machine over loopback (final
+build, up to 22k events; numbers are indicative and exclude public-internet latency/TLS):
+
+| Workload | Result | Server memory / CPU |
+| --- | --- | --- |
+| 20,000 ingress POSTs, 64 concurrent | 361 req/s, 100% `202`; p50 142 ms, p99 604 ms | CPU 88% (one core); RSS 17.9 → 65.8 MiB |
+| 5,000 event-list reads, 32 concurrent | 2,076 req/s; p50 14.8 ms, p99 29.8 ms; 0 errors | CPU ~104%; RSS 66 MiB |
+| 200 concurrent SSE clients | ready in 44 ms; broadcast to all 200 in 14 ms; 0 dropped | RSS +0.1 MiB; 200 FDs released on close |
+| 2,000 events delivered to one local signed destination | 2,000 attempts, 0 signature failures; 14.8 s end-to-end send + delivery | CPU ~124% while workers ran; RSS 76 → 82.7 MiB |
+| 2,000 static UI requests, 32 concurrent | 11,327 req/s; p99 13.2 ms | CPU ~153%; RSS 82.7 MiB |
+| Failing destination: 12 events, `max_attempts=2` | 24 attempts → 12 dead letters in ~1.5 s; retry and stop returned 200 | — |
+| Graceful restart under load | shutdown 0.8 s, restart 55 ms; all event/delivery/attempt counts persisted | RSS 18.4 MiB after restart |
+
+Footprint: `ph` binary **8.9 MB**; `ui/build` **0.65 MB**; fresh DB + WAL + SHM **~245 KB**;
+20,000 events ≈ **19.2 MB DB + 3.7 MB WAL** during load; 22,014 events + 2,012 deliveries/2,024
+attempts ≈ **25.3 MB DB** after graceful checkpoint (WAL 0; up to ~6.8 MB WAL during load). Expect
+roughly 1–1.5 KB per stored event including its body and delivery/attempt rows. Idle RSS is about
+16–18 MiB; the 32 MiB SQLite writer cache is the main contributor to the ~83 MiB peak under load.
+
 ## Security and limits
 
 - **Pre-alpha dependencies:** Blood and its `std.crypto`, `pkg/http` TLS and related crypto are
@@ -205,7 +232,9 @@ AES-GCM sealing, tokens, URL/SSRF checks), `filters.blood` (filter evaluation + 
 - **Single node:** one process/one SQLite database; there is no cross-process leadership lock.
   Use a process supervisor and keep a single instance per database file. Acknowledgements are
   written before the 202 response; SQLite runs in WAL with `synchronous = NORMAL` (a power loss can
-  lose very recent commits).
+  lose very recent commits), a 32 MiB writer page cache and 2000-page WAL autocheckpoint. The
+  database file is opened in SQLite trusted mode, so keep it operator-owned (`0600`) and do not
+  share it with untrusted writers.
 - **Compatibility:** ingress accepts any method on the capability URL. API keys do not authenticate
   ingress. Session auth is browser-only; scripts should use API keys with the needed scope.
 

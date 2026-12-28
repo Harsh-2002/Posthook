@@ -198,6 +198,15 @@ pub fn init_db() -> u64 needs { sql.Db } fails { sql.Error } {
     sql.migrate(MIGRATIONS)?
 }
 
+/// Apply performance-oriented SQLite pragmas on the writer connection.
+/// The SQLite layer already sets WAL, synchronous=NORMAL, foreign_keys=ON and busy_timeout=5000.
+/// The bundled SQLite build has mmap and temp_store disabled, so only the applicable tuning
+/// (32 MiB page cache, 8 MiB WAL before autocheckpoint) is set here.
+pub fn configure_sqlite() -> () needs { sql.sqlite.Sqlite } fails { sql.Error } {
+    sql.sqlite.Sqlite.pragma_exec("cache_size = -32768")?
+    sql.sqlite.Sqlite.pragma_exec("wal_autocheckpoint = 2000")?
+}
+
 pub fn now_ms() -> i64 needs { std.sys.Clock } {
     std.time.wall_ns() / 1_000_000
 }

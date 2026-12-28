@@ -24,7 +24,10 @@ may take time.
 - **Secrets and backups:** endpoint and destination secrets plus extra headers are sealed with
   AES-256-GCM using a master key stored next to the database (`<db>.master.key`). Back up the
   master key separately from the database. Losing it makes stored secrets unrecoverable.
-- **Single node:** run one PostHook process per SQLite database behind a process supervisor.
+- **Single node and database file:** run one PostHook process per SQLite database behind a process
+  supervisor. The local database is opened in SQLite trusted mode (with a 32 MiB writer cache) for
+  performance; keep the database and master key files operator-owned (`0600`), on local storage, and
+  never share them with untrusted writers.
 - **Destination SSRF:** destination URLs are validated on save, but DNS names are resolved by the
   outbound HTTP client and are not pinned or re-checked against private ranges. Treat destination
   creation as an owner-only trusted action.

@@ -1,6 +1,6 @@
 namespace posthook
 
-const EVENT_SELECT: str = "SELECT e.id, e.endpoint_id, e.received_at_ms, e.method, e.path, e.query, e.headers_json, e.content_type, e.remote_ip, e.signature_state, e.signature_preset, e.event_type, e.external_id, e.idempotency_kind, e.idempotency_key, e.body_sha256, e.body_size, e.duplicate_count, e.last_duplicate_at_ms, e.expires_at_ms, ep.slug AS endpoint_slug, ep.name AS endpoint_name, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id) AS delivery_count, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id AND d.status = 'delivered') AS delivered_count, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id AND d.status = 'dead') AS dead_count FROM events e JOIN endpoints ep ON ep.id = e.endpoint_id"
+const EVENT_COLUMNS: str = "e.id, e.endpoint_id, e.received_at_ms, e.method, e.path, e.query, e.headers_json, e.content_type, e.remote_ip, e.signature_state, e.signature_preset, e.event_type, e.external_id, e.idempotency_kind, e.idempotency_key, e.body_sha256, e.body_size, e.duplicate_count, e.last_duplicate_at_ms, e.expires_at_ms, ep.slug AS endpoint_slug, ep.name AS endpoint_name, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id) AS delivery_count, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id AND d.status = 'delivered') AS delivered_count, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id AND d.status = 'dead') AS dead_count"
 
 const DELIVERY_SELECT: str = "SELECT d.id, d.event_id, d.route_id, d.destination_id, d.origin, d.replay_of_delivery_id, d.status, d.attempts_total, d.automatic_attempts_used, d.max_attempts, d.manual_due, d.next_attempt_at_ms, d.claim_token, d.claim_epoch, d.lease_expires_at_ms, d.last_http_status, d.last_error, d.dead_reason, d.dead_at_ms, d.delivered_at_ms, d.created_at_ms, d.updated_at_ms, dest.name AS destination_name, dest.url AS destination_url, e.endpoint_id AS endpoint_id, ep.slug AS endpoint_slug, e.method AS event_method, e.path AS event_path, e.received_at_ms AS event_received_at_ms, e.signature_state AS event_signature_state FROM deliveries d JOIN destinations dest ON dest.id = d.destination_id JOIN events e ON e.id = d.event_id JOIN endpoints ep ON ep.id = e.endpoint_id"
 
@@ -13,32 +13,35 @@ pub struct EventListResponse {
 pub fn events_list(req: http.Request) -> http.Response needs { sql.Db, std.Log } fails { sql.Error } {
     let limit: u64 = list_limit(req)
     let offset: u64 = list_offset(req)
-    let q: str = "${EVENT_SELECT}".clone()
+    let index_name: str = if query_opt(req, "endpoint_id").is_some() { "idx_events_endpoint_received" } else { "idx_events_received" }
+    let q: str = "SELECT ${EVENT_COLUMNS} FROM (SELECT e.* FROM events e INDEXED BY ${index_name}"
     let vals: Vec<sql.Val> = []
-    q.push(" WHERE 1 = 1")
+    let has_where: bool = false
     if query_opt(req, "endpoint_id") is .Some(ep) {
-        q.push(" AND e.endpoint_id = ?")
+        q.push(" WHERE e.endpoint_id = ?")
+        has_where = true
         vals.push(sql.text(ep))
     }
     if query_opt(req, "method") is .Some(m) {
-        q.push(" AND e.method = ?")
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        q.push("e.method = ?")
         vals.push(sql.text(std.text.upper(m)))
     }
     if query_opt(req, "signature_state") is .Some(s) {
-        q.push(" AND e.signature_state = ?")
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        q.push("e.signature_state = ?")
         vals.push(sql.text(s))
     }
     if query_opt(req, "q") is .Some(term) {
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
         let like: str = "%${term}%"
-        q.push(" AND (e.id LIKE ? OR e.external_id LIKE ? OR e.event_type LIKE ? OR e.path LIKE ?)")
+        q.push("(e.id LIKE ? OR e.external_id LIKE ? OR e.event_type LIKE ? OR e.path LIKE ?)")
         vals.push(sql.text(like.clone()))
         vals.push(sql.text(like.clone()))
         vals.push(sql.text(like.clone()))
         vals.push(sql.text(like))
     }
-    q.push(" ORDER BY e.received_at_ms DESC, e.id DESC LIMIT ? OFFSET ?")
-    vals.push(sql.int(limit.to_i64()))
-    vals.push(sql.int(offset.to_i64()))
+    q.push(" ORDER BY e.received_at_ms DESC, e.id DESC LIMIT ${limit.to_i64()} OFFSET ${offset.to_i64()}) e JOIN endpoints ep ON ep.id = e.endpoint_id ORDER BY e.received_at_ms DESC, e.id DESC")
     let rows: Vec<EventListRow> = sql.query_as<EventListRow>(q, vals.view_of())?
     let has_more: bool = rows.len() == limit
     let data: Vec<EventSummary> = []
@@ -281,7 +284,7 @@ pub fn filters_preview(req: http.Request) -> http.Response needs { sql.Db } fail
     let filter_json: str = filter_to_json(body.filter)
     let want: u64 = body.limit ?? 5
     let max_samples: u64 = if want > 20 { 20 } else { want }
-    let sql_text: str = "${EVENT_SELECT} WHERE e.endpoint_id = ? ORDER BY e.received_at_ms DESC, e.id DESC LIMIT 200"
+    let sql_text: str = "SELECT ${EVENT_COLUMNS} FROM (SELECT e.* FROM events e INDEXED BY idx_events_endpoint_received WHERE e.endpoint_id = ? ORDER BY e.received_at_ms DESC, e.id DESC LIMIT 200) e JOIN endpoints ep ON ep.id = e.endpoint_id ORDER BY e.received_at_ms DESC, e.id DESC"
     let rows: Vec<EventListRow> = sql.query_as<EventListRow>(sql_text, [sql.text(body.endpoint_id.clone())])?
     let matched: i64 = 0
     let unmatched: i64 = 0
@@ -527,6 +530,12 @@ pub fn dead_letters_delete(req: http.Request, ctx: AuthCtx) -> http.Response nee
     api_ok(200, DeadDeleteResponse { deleted, results })
 }
 
+@derive(sql.Row)
+pub struct HourBucketRow {
+    pub hour_ms: i64,
+    pub count: i64,
+}
+
 pub fn overview(_req: http.Request, _state: AppState) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let now: i64 = now_ms()
     let cutoff: i64 = now - 86_400_000
@@ -544,7 +553,7 @@ pub fn overview(_req: http.Request, _state: AppState) -> http.Response needs { s
     }
     let signals: SignalsView = SignalsView { received_24h, delivered_24h, dead_total, retrying, queued, oldest_queued_age_ms: oldest_age }
 
-    let recent_sql: str = "${EVENT_SELECT} ORDER BY e.received_at_ms DESC, e.id DESC LIMIT 15"
+    let recent_sql: str = "SELECT ${EVENT_COLUMNS} FROM (SELECT e.* FROM events e INDEXED BY idx_events_received ORDER BY e.received_at_ms DESC, e.id DESC LIMIT 15) e JOIN endpoints ep ON ep.id = e.endpoint_id ORDER BY e.received_at_ms DESC, e.id DESC"
     let recent_rows: Vec<EventListRow> = sql.query_as<EventListRow>(recent_sql, [])?
     let recent_events: Vec<EventSummary> = []
     for r in recent_rows {
@@ -569,15 +578,31 @@ pub fn overview(_req: http.Request, _state: AppState) -> http.Response needs { s
     let busiest: Vec<BusyEndpoint> = sql.query_as<BusyEndpoint>(busy_sql, [])?
 
     let hour_start: i64 = (now / 3_600_000) * 3_600_000
+    let window_start: i64 = hour_start - 23 * 3_600_000
+    let window_end: i64 = hour_start + 3_600_000
+    let recv_b: [i64; 24] = [0i64; 24]
+    let deliv_b: [i64; 24] = [0i64; 24]
+    let dead_b: [i64; 24] = [0i64; 24]
+    let recv_rows: Vec<HourBucketRow> = sql.query_as<HourBucketRow>("SELECT (received_at_ms / 3600000) * 3600000 AS hour_ms, count(*) AS count FROM events WHERE received_at_ms >= ? AND received_at_ms < ? GROUP BY hour_ms", [sql.int(window_start), sql.int(window_end)])?
+    for row in recv_rows {
+        let idx: u64 = ((row.hour_ms - window_start) / 3_600_000).to_u64()
+        if idx < 24 { recv_b[idx] += row.count }
+    }
+    let deliv_rows: Vec<HourBucketRow> = sql.query_as<HourBucketRow>("SELECT (delivered_at_ms / 3600000) * 3600000 AS hour_ms, count(*) AS count FROM deliveries WHERE status = 'delivered' AND delivered_at_ms IS NOT NULL AND delivered_at_ms >= ? AND delivered_at_ms < ? GROUP BY hour_ms", [sql.int(window_start), sql.int(window_end)])?
+    for row in deliv_rows {
+        let idx: u64 = ((row.hour_ms - window_start) / 3_600_000).to_u64()
+        if idx < 24 { deliv_b[idx] += row.count }
+    }
+    let dead_rows: Vec<HourBucketRow> = sql.query_as<HourBucketRow>("SELECT (dead_at_ms / 3600000) * 3600000 AS hour_ms, count(*) AS count FROM deliveries WHERE status = 'dead' AND dead_at_ms IS NOT NULL AND dead_at_ms >= ? AND dead_at_ms < ? GROUP BY hour_ms", [sql.int(window_start), sql.int(window_end)])?
+    for row in dead_rows {
+        let idx: u64 = ((row.hour_ms - window_start) / 3_600_000).to_u64()
+        if idx < 24 { dead_b[idx] += row.count }
+    }
     let series: Vec<SeriesPoint> = []
-    let h: i64 = 0
+    let h: u64 = 0
     while h < 24 {
-        let start: i64 = hour_start - (23 - h) * 3_600_000
-        let end: i64 = start + 3_600_000
-        let rc: i64 = sql.scalar<i64>("SELECT count(*) FROM events WHERE received_at_ms >= ? AND received_at_ms < ?", [sql.int(start), sql.int(end)])?
-        let dc: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'delivered' AND delivered_at_ms IS NOT NULL AND delivered_at_ms >= ? AND delivered_at_ms < ?", [sql.int(start), sql.int(end)])?
-        let deadc: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'dead' AND dead_at_ms IS NOT NULL AND dead_at_ms >= ? AND dead_at_ms < ?", [sql.int(start), sql.int(end)])?
-        series.push(SeriesPoint { hour_start_ms: start, received: rc, delivered: dc, dead: deadc })
+        let start: i64 = hour_start - (23 - h.to_i64()) * 3_600_000
+        series.push(SeriesPoint { hour_start_ms: start, received: recv_b[h], delivered: deliv_b[h], dead: dead_b[h] })
         h += 1
     }
     api_ok(200, OverviewResponse { signals, recent_events, needs_attention, next_retries, busiest_endpoints: busiest, series })
