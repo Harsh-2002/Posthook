@@ -1,0 +1,79 @@
+namespace posthook
+
+test "hmac sha256 and signature verification" {
+    let secret: [u8] = std.bytes.of_str("test-secret").view_of()
+    let body: [u8] = std.bytes.of_str("{\"hello\":\"world\"}").view_of()
+    let ts: i64 = 1_700_000_000
+    let (ts_text, sig) = sign_outbound(secret, ts, body)
+    assert ts_text == "1700000000"
+    assert sig.starts_with("sha256=")
+    assert verify_posthook_signature(secret, .Some(sig.clone()), .Some(ts_text.clone()), body, ts + 10, 300)
+    assert !verify_posthook_signature(secret, .Some(sig.clone()), .Some(ts_text.clone()), body, ts + 301, 300)
+}
+
+test "github and stripe signatures" {
+    let secret: [u8] = std.bytes.of_str("s3cr3t").view_of()
+    let body: [u8] = std.bytes.of_str("hello").view_of()
+    let gh_hex: str = hmac_hex(secret, body)
+    let gh = "sha256=$gh_hex"
+    assert verify_github_signature(secret, .Some(gh), body)
+    let ts: str = "1700000000"
+    let signed: std.bytes.Bytes = signed_ts_body(ts, body)
+    let st_hex: str = hmac_hex(secret, signed.view_of())
+    let sh = "t=$ts,v1=$st_hex"
+    assert verify_stripe_signature(secret, .Some(sh.clone()), body, 1_700_000_050, 300)
+    assert !verify_stripe_signature(secret, .Some(sh.clone()), body, 1_700_000_500, 300)
+}
+
+test "secret sealing roundtrip" {
+    provide { std.sys.Random.Live, std.Log.Null } {
+        let key: [u8; 32] = [7u8; 32]
+        let sealed: Vec<u8> = seal_str(key, "posthook:v1:endpoints:ep_1:secret", "whsec_example")?
+        assert sealed.len() > 20
+        let opened: str = open_str(key, "posthook:v1:endpoints:ep_1:secret", sealed.view_of())?
+        assert opened == "whsec_example"
+        let bad = open_str(key, "posthook:v1:endpoints:ep_2:secret", sealed.view_of()) catch { std.crypto.AeadError.BadTag | std.crypto.AeadError.InvalidKeyLength | std.crypto.AeadError.InvalidNonceLength | std.crypto.AeadError.InputTooLong | std.Malformed { .. } => { note_handled_error("sealed bad tag"); "" } }
+        assert bad == ""
+    }
+}
+
+test "password hash verifies" {
+    provide { std.sys.Random.Live } {
+        let stored: str = hash_password("correct horse battery staple")?
+        assert verify_password("correct horse battery staple", stored)
+        assert !verify_password("wrong password", stored)
+    }
+}
+
+test "api key token and token hash" {
+    provide { std.sys.Random.Live } {
+        let parts: ApiKeyParts = new_api_key_parts()?
+        assert parts.token.starts_with("phk_${parts.prefix}_")
+        assert verify_token_hash(parts.secret, parts.token_hash)
+        assert !verify_token_hash("nope", parts.token_hash)
+    }
+}
+
+test "destination url validation" {
+    assert validate_destination_url("https://example.com/hook", "public", false) is .None
+    assert validate_destination_url("http://example.com/hook", "public", false) is .Some(_)
+    assert validate_destination_url("http://10.0.0.5:8080/hook", "public", true) is .Some(_)
+    assert validate_destination_url("http://10.0.0.5:8080/hook", "private", true) is .None
+    assert validate_destination_url("http://169.254.169.254/latest/meta-data", "private", true) is .Some(_)
+    assert validate_destination_url("https://127.0.0.1/hook", "public", false) is .Some(_)
+    assert validate_destination_url("https://127.0.0.1/hook", "private", false) is .None
+}
+
+test "migrations and settings roundtrip" {
+    provide { std.sys.Clock.Live, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: MIGRATIONS }) } {
+        let s: Settings = load_settings()?
+        assert s.max_attempts == 5
+        assert s.base_delay_ms == 30_000
+        let now: i64 = now_ms()
+        put_setting("max_attempts", "7", now)?
+        put_setting("base_url", "https://hooks.example.com", now)?
+        let s2: Settings = load_settings()?
+        assert s2.max_attempts == 7
+        assert s2.base_url == "https://hooks.example.com"
+    }
+}

@@ -1,0 +1,44 @@
+# Blood build outputs
+/.blood/
+/dist/
+/posthook
+/posthook-bin
+
+# SQLite databases and secrets
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite*
+*.master.key
+
+# Environment files
+.env
+.env.*
+
+# Local data and logs
+/data/
+*.log
+
+# Node, Vite, SvelteKit, and Playwright
+node_modules/
+ui/node_modules/
+ui/build/
+ui/dist/
+ui/.svelte-kit/
+ui/.vite/
+ui/coverage/
+ui/playwright-report/
+ui/test-results/
+*.tsbuildinfo
+
+
+# Local design tooling
+.impeccable/
+
+# IDE and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

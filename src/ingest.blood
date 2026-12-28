@@ -1,0 +1,281 @@
+namespace posthook
+
+pub struct StoredEventInput {
+    pub id: str,
+    pub endpoint: EndpointRow,
+    pub received_at_ms: i64,
+    pub method: str,
+    pub path: str,
+    pub query: str,
+    pub headers_json: str,
+    pub body: Vec<u8>,
+    pub remote_ip: Option<str>,
+    pub signature_state: str,
+    pub event_type: str,
+    pub external_id: Option<str>,
+    pub idempotency_kind: str,
+    pub idempotency_key: str,
+}
+
+pub struct StoredEvent {
+    pub id: str,
+    pub duplicate: bool,
+    pub deliveries: u64,
+}
+
+struct NewDelivery {
+    id: str,
+    route_id: str,
+    destination_id: str,
+}
+
+pub fn store_event(move input: StoredEventInput) -> StoredEvent needs { sql.Db, std.sys.Clock, std.sys.Random, http.SseHub } fails { sql.Error, std.os.Errno } {
+    let settings: Settings = load_settings()?
+    let now: i64 = now_ms()
+    let existing: Option<str> = sql.scalar_opt<str>(
+        "SELECT id FROM events WHERE endpoint_id = ? AND idempotency_key = ?",
+        [sql.text(input.endpoint.id.clone()), sql.text(input.idempotency_key.clone())],
+    )?
+    if existing is .Some(eid) {
+        let _ = sql.exec("UPDATE events SET duplicate_count = duplicate_count + 1, last_duplicate_at_ms = ? WHERE id = ?", [sql.int(now), sql.text(eid.clone())])?
+        return StoredEvent { id: eid, duplicate: true, deliveries: 0 }
+    }
+
+    let event_id: str = input.id
+    let endpoint_id: str = input.endpoint.id.clone()
+    let endpoint_slug: str = input.endpoint.slug.clone()
+    let endpoint_name: str = input.endpoint.name.clone()
+    let received_at: i64 = input.received_at_ms
+    let method_s: str = input.method
+    let path_s: str = input.path
+    let query_s: str = input.query
+    let headers_json_s: str = input.headers_json
+    let content_type_s: str = content_type_of(headers_json_s.clone())
+    let remote_ip: sql.Val = opt_text(input.remote_ip)
+    let sig_state: str = input.signature_state
+    let sig_preset: str = input.endpoint.verification_preset.clone()
+    let event_type: str = input.event_type
+    let external_id_s: Option<str> = input.external_id.clone()
+    let external_id: sql.Val = opt_text(input.external_id)
+    let idem_kind: str = input.idempotency_kind
+    let idem_key: str = input.idempotency_key
+    let body_bytes: Vec<u8> = input.body
+    let body_sha: str = sha256_hex(body_bytes.view_of())
+    let body_size: i64 = body_bytes.len().to_i64()
+    let expires: i64 = received_at + settings.event_retention_days * 86_400_000
+    let max_attempts: i64 = settings.max_attempts
+
+    let routes: Vec<RouteRow> = sql.query_as<RouteRow>(
+        "SELECT * FROM routes WHERE endpoint_id = ? AND deleted_at_ms IS NULL AND enabled = 1 ORDER BY created_at_ms ASC",
+        [sql.text(endpoint_id.clone())],
+    )?
+    let new_deliveries: Vec<NewDelivery> = []
+    for route in routes {
+        let matches: bool = filter_matches(route.filter_json, EventMat {
+            method: method_s.clone(),
+            path: path_s.clone(),
+            query: query_s.clone(),
+            headers: headers_from_json(headers_json_s),
+            body: body_bytes.clone(),
+        })
+        if !matches { continue }
+        let dest_ids: Vec<StrCol> = sql.query_as<StrCol>(
+            "SELECT rd.destination_id AS value FROM route_destinations rd JOIN destinations d ON d.id = rd.destination_id WHERE rd.route_id = ? AND d.deleted_at_ms IS NULL ORDER BY rd.position ASC",
+            [sql.text(route.id.clone())],
+        )?
+        for dest in dest_ids {
+            let did: str = new_id("dlv")?
+            new_deliveries.push(NewDelivery { id: did, route_id: route.id.clone(), destination_id: dest.value.clone() })
+        }
+    }
+    let deliveries_count: u64 = new_deliveries.len()
+
+    sql.tx_write(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"INSERT INTO events(id, endpoint_id, received_at_ms, method, path, query, headers_json, content_type, remote_ip, signature_state, signature_preset, event_type, external_id, idempotency_kind, idempotency_key, body_sha256, body_size, duplicate_count, last_duplicate_at_ms, expires_at_ms) VALUES(${event_id}, ${endpoint_id}, ${received_at}, ${method_s}, ${path_s}, ${query_s}, ${headers_json_s}, ${content_type_s}, ${remote_ip}, ${sig_state}, ${sig_preset}, ${event_type}, ${external_id}, ${idem_kind}, ${idem_key}, ${body_sha}, ${body_size}, 0, NULL, ${expires})")?
+        let _ = tx.exec(sql"INSERT INTO event_bodies(event_id, body) VALUES(${event_id}, ${body_bytes})")?
+        for d in new_deliveries {
+            let did: str = d.id.clone()
+            let rid: str = d.route_id.clone()
+            let dest: str = d.destination_id.clone()
+            let _ = tx.exec(sql"INSERT INTO deliveries(id, event_id, route_id, destination_id, origin, status, attempts_total, automatic_attempts_used, max_attempts, manual_due, next_attempt_at_ms, claim_epoch, created_at_ms, updated_at_ms) VALUES(${did}, ${event_id}, ${rid}, ${dest}, 'event', 'queued', 0, 0, ${max_attempts}, 0, ${received_at}, 0, ${received_at}, ${received_at})")?
+        }
+        ()
+    })?
+
+    let summary: EventSummary = EventSummary {
+        id: event_id.clone(),
+        endpoint_id: endpoint_id.clone(),
+        endpoint_slug,
+        endpoint_name,
+        received_at_ms: received_at,
+        method: method_s.clone(),
+        path: path_s.clone(),
+        query: query_s.clone(),
+        content_type: content_type_s.clone(),
+        signature_state: sig_state.clone(),
+        signature_preset: sig_preset.clone(),
+        event_type: event_type.clone(),
+        external_id: external_id_s,
+        body_size,
+        duplicate_count: 0,
+        delivery_count: deliveries_count.to_i64(),
+        delivered_count: 0,
+        dead_count: 0,
+    }
+    publish_event_received(summary)
+    StoredEvent { id: event_id, duplicate: false, deliveries: deliveries_count }
+}
+
+@derive(sql.Row)
+pub struct StrCol {
+    pub value: str,
+}
+
+fn content_type_of(headers_json: str) -> str {
+    let headers: Vec<HeaderPair> = headers_from_json(headers_json)
+    for h in headers {
+        if std.text.eq_ignore_ascii_case(h.name, "content-type") {
+            return h.value.clone()
+        }
+    }
+    ""
+}
+
+fn stripe_field(body: [u8], key: str) -> Option<str> {
+    let v: std.json.Value = std.json.Value.parse_bytes(body) catch { std.json.Bad { .. } => return .None }
+    let field: std.json.Value = v.get(key) catch { std.NotFound {} => return .None }
+    if field.as_str() is .Some(s) { return .Some(s.clone()) }
+    .None
+}
+
+@derive(std.Json)
+pub struct IngestAck {
+    pub id: str,
+    pub status: str,
+}
+
+pub fn handle_ingest(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, http.SseHub, std.Log } fails { sql.Error } {
+    let path: str = req_path(req)
+    if !path.starts_with("/in/") { return api_error(404, "not_found", "Not found.") }
+    let rest: str = path[4..path.len()].clone()
+    let slash: u64 = rest.find("/") catch { std.NotFound {} => rest.len() }
+    let slug: str = rest[0..slash].clone()
+    if slug.len() == 0 { return api_error(404, "not_found", "Endpoint not found.") }
+    let ep_opt: Option<EndpointRow> = endpoint_by_slug(slug)?
+    let .Some(ep) = ep_opt else { return api_error(404, "not_found", "Endpoint not found.") }
+    if ep.paused_at_ms is .Some(_) { return api_error(503, "endpoint_paused", "This endpoint is paused.") }
+    let settings: Settings = load_settings()?
+    let raw_body: [u8] = req.body_bytes()
+    if raw_body.len().to_i64() > settings.max_payload_bytes {
+        return api_error(413, "payload_too_large", "Payload exceeds this instance's max payload size.")
+    }
+    let now: i64 = now_ms()
+    let now_s: i64 = now / 1000
+    let headers_pairs: Vec<HeaderPair> = parse_raw_headers(req)
+    let headers_json: str = headers_to_json_text(headers_pairs)
+
+    let preset: str = ep.verification_preset.clone()
+    let sig_state: str = "unverified"
+    let event_type: str = ""
+    let external_id: Option<str> = .None
+    let rejected: bool = false
+    if preset != "none" {
+        let secret_opt: Option<Vec<u8>> = open_endpoint_secret(ep, state.master_key.view_of())
+        if secret_opt is .Some(secret) {
+            let gh_sig: Option<str> = req.header("x-hub-signature-256")
+            let stripe_sig: Option<str> = req.header("stripe-signature")
+            let sig_header: Option<str> = req.header(settings.signature_header.clone())
+            let ts_header: Option<str> = req.header(settings.timestamp_header.clone())
+            let ok_current: bool = verify_inbound(
+                preset.clone(),
+                secret.view_of(),
+                sig_header.clone(),
+                ts_header.clone(),
+                gh_sig.clone(),
+                stripe_sig.clone(),
+                raw_body,
+                now_s,
+                ep.replay_tolerance_s,
+            )
+            let ok: bool = ok_current
+            if !ok && ep.previous_secret_until_ms is .Some(until) && until > now {
+                if open_endpoint_old_secret(ep, state.master_key.view_of()) is .Some(old_secret) {
+                    if verify_inbound(preset.clone(), old_secret.view_of(), sig_header, ts_header, gh_sig, stripe_sig, raw_body, now_s, ep.replay_tolerance_s) {
+                        ok = true
+                    }
+                }
+            }
+            if ok {
+                sig_state = "verified"
+            } else {
+                sig_state = "invalid"
+                if ep.reject_invalid { rejected = true }
+            }
+        } else {
+            sig_state = "invalid"
+            if ep.reject_invalid { rejected = true }
+        }
+    }
+    if rejected {
+        return api_error(401, "invalid_signature", "Request signature did not match.")
+    }
+    if preset == "github" {
+        external_id = req.header("x-github-delivery")
+        event_type = req.header("x-github-event") ?? ""
+    } else if preset == "stripe" {
+        external_id = stripe_field(raw_body, "id")
+        event_type = stripe_field(raw_body, "type") ?? ""
+    }
+    finish_ingest(req, state, move ep, settings, now, now_s, headers_json, raw_body, sig_state, event_type, external_id)?
+}
+
+fn finish_ingest(
+    req: http.Request,
+    _state: AppState,
+    move ep: EndpointRow,
+    _settings: Settings,
+    now: i64,
+    _now_s: i64,
+    headers_json: str,
+    raw_body: [u8],
+    sig_state: str,
+    event_type: str,
+    external_id: Option<str>,
+) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, http.SseHub, std.Log } fails { sql.Error } {
+    let event_id: str = new_id("evt") catch { std.os.Errno { .. } => return api_error(500, "random_failed", "Could not create event.") }
+    let idem_header: Option<str> = if external_id is .Some(_) {
+        .None
+    } else if req.header("idempotency-key") is .Some(h) {
+        .Some(h)
+    } else {
+        req.header("x-posthook-idempotency-key")
+    }
+    let idem_kind: str = if external_id is .Some(_) { "provider" } else if idem_header is .Some(_) { "header" } else { "none" }
+    let idem_key: str = if external_id is .Some(ext) { ext.clone() } else if idem_header is .Some(h) { h.clone() } else { "none:$event_id".clone() }
+    let method_s: str = method_str(req.method())
+    let path_s: str = req_path(req)
+    let query_s: str = req_query(req)
+    let body_vec: Vec<u8> = raw_body.to_vec()
+    let stored: StoredEvent = store_event(StoredEventInput {
+        id: event_id,
+        endpoint: ep,
+        received_at_ms: now,
+        method: method_s,
+        path: path_s,
+        query: query_s,
+        headers_json: headers_json.clone(),
+        body: body_vec,
+        remote_ip: .None,
+        signature_state: sig_state.clone(),
+        event_type: event_type.clone(),
+        external_id: external_id.clone(),
+        idempotency_kind: idem_kind,
+        idempotency_key: idem_key,
+    }) catch {
+        err => {
+            let _ = err
+            return api_error(503, "store_unavailable", "Could not store the event. Retry shortly.")
+        }
+    }
+    api_ok(202, IngestAck { id: stored.id, status: "queued" })
+}

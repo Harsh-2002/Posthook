@@ -1,0 +1,194 @@
+namespace posthook
+
+@derive(std.Json)
+pub struct ErrorBody {
+    pub code: str,
+    pub message: str,
+}
+
+@derive(std.Json)
+pub struct ErrorEnvelope {
+    pub error: ErrorBody,
+}
+
+pub fn api_error(status: u16, code: str, message: str) -> http.Response {
+    let body: ErrorEnvelope = ErrorEnvelope { error: ErrorBody { code: code.clone(), message: message.clone() } }
+    http.Response.json(status, body).with_header("Cache-Control", "no-store")
+}
+
+pub fn api_ok<T: std.Json>(status: u16, value: T) -> http.Response {
+    http.Response.json(status, value).with_header("Cache-Control", "no-store")
+}
+
+pub fn no_content() -> http.Response {
+    http.Response.empty(204).with_header("Cache-Control", "no-store")
+}
+
+pub fn method_str(m: http.Method) -> str {
+    match m {
+        .Get => "GET",
+        .Head => "HEAD",
+        .Post => "POST",
+        .Put => "PUT",
+        .Delete => "DELETE",
+        .Patch => "PATCH",
+        .Options => "OPTIONS",
+        .Connect => "CONNECT",
+        .Trace => "TRACE",
+        .Query => "QUERY",
+    }
+}
+
+pub fn req_path(req: http.Request) -> str needs { std.Log } {
+    std.bytes.to_str(req.path()) catch { std.Malformed { .. } => { note_handled_error("invalid utf8"); "" } }
+}
+
+pub fn req_query(req: http.Request) -> str needs { std.Log } {
+    std.bytes.to_str(req.query()) catch { std.Malformed { .. } => { note_handled_error("invalid utf8"); "" } }
+}
+
+pub fn query_opt(req: http.Request, key: str) -> Option<str> needs { std.Log } {
+    let q: str = req_query(req)
+    if q.len() == 0 { return .None }
+    let val: str = std.url.query_param(q, key) catch {
+        std.NotFound {} => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    .Some(val)
+}
+
+pub fn query_i64(req: http.Request, key: str, fallback: i64) -> i64 needs { std.Log } {
+    let .Some(v) = query_opt(req, key) else { return fallback }
+    std.num.parse_i64(v) ?? fallback
+}
+
+pub fn query_u64(req: http.Request, key: str, fallback: u64) -> u64 needs { std.Log } {
+    let .Some(v) = query_opt(req, key) else { return fallback }
+    std.num.parse_u64(v) ?? fallback
+}
+
+pub fn list_limit(req: http.Request) -> u64 needs { std.Log } {
+    let lim: u64 = query_u64(req, "limit", 50)
+    if lim == 0 { 50 } else if lim > 200 { 200 } else { lim }
+}
+
+pub fn list_offset(req: http.Request) -> u64 needs { std.Log } {
+    let .Some(c) = query_opt(req, "cursor") else { return 0 }
+    std.num.parse_u64(c) ?? 0
+}
+
+pub fn next_cursor_or_none(offset: u64, count: u64, limit: u64, has_more: bool) -> Option<str> {
+    if !has_more { return .None }
+    .Some("${offset + limit}")
+}
+
+pub fn cookie_opt(req: http.Request, name: str) -> Option<str> {
+    let .Some(raw) = req.header("cookie") else { return .None }
+    let parts: Vec<str> = raw.split(";")
+    for part in parts {
+        let item: str = part.trim()
+        let eq: Vec<str> = item.split("=")
+        if eq.len() >= 2 && eq[0].trim() == name {
+            return .Some(eq[1].trim().clone())
+        }
+    }
+    .None
+}
+
+pub fn origin_of(url: str) -> str {
+    let lower: str = std.text.lower(url)
+    let start: u64 = if lower.starts_with("https://") { 8 } else if lower.starts_with("http://") { 7 } else { return "" }
+    let rest: str = url[start..url.len()].clone()
+    let end: u64 = rest.len()
+    for i in 0..rest.len() {
+        let b: u8 = rest.byte(i)
+        if b == '/' || b == '?' || b == '#' {
+            end = i
+            break
+        }
+    }
+    let scheme: str = url[0..start].clone()
+    "${std.text.lower(scheme)}${rest[0..end]}"
+}
+
+pub fn origin_allowed(req: http.Request, base_url: str) -> bool {
+    let .Some(origin) = req.header("origin") else { return true }
+    let expected: str = origin_of(base_url)
+    if expected.len() == 0 { return false }
+    std.text.eq_ignore_ascii_case(origin, expected)
+}
+
+pub fn json_escape(s: str) -> str {
+    std.json.encode<str>(s)
+}
+
+pub fn trim_ows(s: str) -> str {
+    s.trim()
+}
+
+pub fn parse_raw_headers(req: http.Request) -> Vec<HeaderPair> needs { std.Log } {
+    let out: Vec<HeaderPair> = []
+    let rx: [u8] = req.rx.view_of()
+    let span: std.bytes.Span = req.head.headers
+    let start: u64 = span.off.to_u64()
+    let end: u64 = start + span.len.to_u64()
+    if end > rx.len { return out }
+    let pos: u64 = start
+    while pos < end {
+        let line_end: u64 = end
+        let mut_i: u64 = pos
+        while mut_i < end {
+            if rx[mut_i] == 10 {
+                line_end = mut_i
+                break
+            }
+            mut_i += 1
+        }
+        if line_end > pos {
+            let raw: str = std.bytes.to_str(rx[pos..line_end]) catch { std.Malformed { .. } => { note_handled_error("invalid utf8"); "" } }
+            let line: str = raw.trim()
+            if line.len() > 0 {
+                let colon: u64 = line.find(":") catch { std.NotFound {} => line.len() }
+                if colon < line.len() {
+                    let name: str = line[0..colon].trim()
+                    let value: str = line[colon + 1..line.len()].trim()
+                    if name.len() > 0 {
+                        out.push(HeaderPair { name: name.clone(), value: value.clone() })
+                    }
+                }
+            }
+        }
+        pos = line_end + 1
+    }
+    out
+}
+
+@derive(std.Json, Eq, Show)
+pub struct HeaderPair {
+    pub name: str,
+    pub value: str,
+}
+
+pub fn headers_to_json_text(headers: Vec<HeaderPair>) -> str {
+    let out: str = std.text.with_capacity(64)
+    out.push("[")
+    for i in 0..headers.len() {
+        if i > 0 { out.push(",") }
+        out.push("[")
+        out.push(json_escape(headers[i].name))
+        out.push(",")
+        out.push(json_escape(headers[i].value))
+        out.push("]")
+    }
+    out.push("]")
+    out
+}
+
+pub fn value_is_utf8(bytes: [u8]) -> bool {
+    try {
+        std.bytes.validate_utf8(bytes)?
+        true
+    } catch {
+        std.Malformed { .. } => false,
+    }
+}

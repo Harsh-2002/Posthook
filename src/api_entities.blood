@@ -1,0 +1,526 @@
+namespace posthook
+
+
+pub fn opt_text(v: Option<str>) -> sql.Val {
+    if v is .Some(s) { sql.text(s) } else { sql.null() }
+}
+
+pub fn opt_int(v: Option<i64>) -> sql.Val {
+    if v is .Some(i) { sql.int(i) } else { sql.null() }
+}
+
+pub fn opt_bytes(v: Option<Vec<u8>>) -> sql.Val {
+    if v is .Some(b) { sql.bytes(b.view_of()) } else { sql.null() }
+}
+
+pub fn actor_type_of(ctx: AuthCtx) -> str {
+    match ctx.kind {
+        .Owner => "owner",
+        .ApiKey => "api_key",
+        .Public => "public",
+    }
+}
+
+// ---------- Settings ----------
+
+@derive(std.Json)
+pub struct SettingsPatch {
+    pub base_url: Option<str> = .None,
+    pub event_retention_days: Option<i64> = .None,
+    pub dead_letter_retention_days: Option<i64> = .None,
+    pub max_payload_bytes: Option<i64> = .None,
+    pub ingress_rate_limit_rpm: Option<i64> = .None,
+    pub request_timeout_ms: Option<i64> = .None,
+    pub max_attempts: Option<i64> = .None,
+    pub base_delay_ms: Option<i64> = .None,
+    pub max_delay_ms: Option<i64> = .None,
+    pub honor_retry_after: Option<bool> = .None,
+    pub concurrent_deliveries: Option<i64> = .None,
+    pub allow_http_destinations: Option<bool> = .None,
+    pub require_signing_secret: Option<bool> = .None,
+    pub signature_header: Option<str> = .None,
+    pub timestamp_header: Option<str> = .None,
+    pub signature_tolerance_s: Option<i64> = .None,
+    pub rotation_grace_minutes: Option<i64> = .None,
+}
+
+pub fn settings_get() -> http.Response needs { sql.Db } fails { sql.Error } {
+    let s: Settings = load_settings()?
+    api_ok(200, s)
+}
+
+fn valid_header_name_str(h: str) -> bool {
+    if h.len() == 0 || h.len() > 64 { return false }
+    for i in 0..h.len() {
+        let b: u8 = h.byte(i)
+        let ok: bool = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+            || b == '-' || b == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn settings_patch(req: http.Request, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
+    let p: SettingsPatch = std.json.decode_bytes<SettingsPatch>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected a JSON settings object.") }
+    let now: i64 = now_ms()
+    if p.base_url is .Some(v) {
+        let lower: str = std.text.lower(v)
+        if !lower.starts_with("http://") && !lower.starts_with("https://") {
+            return api_error(400, "invalid_base_url", "Base URL must start with http:// or https://.")
+        }
+        if v.contains("?") || v.contains("#") {
+            return api_error(400, "invalid_base_url", "Base URL must not include a query or fragment.")
+        }
+        put_setting("base_url", v.trim().clone(), now)?
+    }
+    if p.event_retention_days is .Some(v) {
+        if v < 1 || v > 365 {
+            return api_error(400, "invalid_setting", "Event retention must be 1–365 days.")
+        }
+        put_setting("event_retention_days", "$v", now)?
+    }
+    if p.dead_letter_retention_days is .Some(v) {
+        if v < 1 || v > 365 {
+            return api_error(400, "invalid_setting", "Dead-letter retention must be 1–365 days.")
+        }
+        put_setting("dead_letter_retention_days", "$v", now)?
+    }
+    if p.max_payload_bytes is .Some(v) {
+        if v < 16_384 || v > 10_485_760 {
+            return api_error(400, "invalid_setting", "Max payload must be 16 KiB–10 MiB.")
+        }
+        put_setting("max_payload_bytes", "$v", now)?
+    }
+    if p.ingress_rate_limit_rpm is .Some(v) {
+        if v < 0 {
+            return api_error(400, "invalid_setting", "Rate limit cannot be negative.")
+        }
+        put_setting("ingress_rate_limit_rpm", "$v", now)?
+    }
+    if p.request_timeout_ms is .Some(v) {
+        if v < 1000 || v > 60_000 {
+            return api_error(400, "invalid_setting", "Request timeout must be 1–60 s.")
+        }
+        put_setting("request_timeout_ms", "$v", now)?
+    }
+    if p.max_attempts is .Some(v) {
+        if v < 1 || v > 12 {
+            return api_error(400, "invalid_setting", "Max attempts must be 1–12.")
+        }
+        put_setting("max_attempts", "$v", now)?
+    }
+    if p.base_delay_ms is .Some(v) {
+        if v < 1000 || v > 300_000 {
+            return api_error(400, "invalid_setting", "Base delay must be 1–300 s.")
+        }
+        put_setting("base_delay_ms", "$v", now)?
+    }
+    if p.max_delay_ms is .Some(v) {
+        if v < 30_000 || v > 86_400_000 {
+            return api_error(400, "invalid_setting", "Max delay must be 30 s–24 h.")
+        }
+        put_setting("max_delay_ms", "$v", now)?
+    }
+    if p.honor_retry_after is .Some(v) {
+        put_setting("honor_retry_after", if v { "true" } else { "false" }, now)?
+    }
+    if p.concurrent_deliveries is .Some(v) {
+        if v < 1 || v > 128 {
+            return api_error(400, "invalid_setting", "Concurrent deliveries must be 1–128.")
+        }
+        put_setting("concurrent_deliveries", "$v", now)?
+    }
+    if p.allow_http_destinations is .Some(v) {
+        put_setting("allow_http_destinations", if v { "true" } else { "false" }, now)?
+    }
+    if p.require_signing_secret is .Some(v) {
+        put_setting("require_signing_secret", if v { "true" } else { "false" }, now)?
+    }
+    if p.signature_header is .Some(v) {
+        if !valid_header_name_str(v) {
+            return api_error(400, "invalid_setting", "Signature header must be a valid header name.")
+        }
+        put_setting("signature_header", v.trim().clone(), now)?
+    }
+    if p.timestamp_header is .Some(v) {
+        if !valid_header_name_str(v) {
+            return api_error(400, "invalid_setting", "Timestamp header must be a valid header name.")
+        }
+        put_setting("timestamp_header", v.trim().clone(), now)?
+    }
+    if p.signature_tolerance_s is .Some(v) {
+        if v < 30 || v > 3600 {
+            return api_error(400, "invalid_setting", "Signature tolerance must be 30–3600 s.")
+        }
+        put_setting("signature_tolerance_s", "$v", now)?
+    }
+    if p.rotation_grace_minutes is .Some(v) {
+        if v < 0 || v > 1440 {
+            return api_error(400, "invalid_setting", "Rotation grace must be 0–1440 min.")
+        }
+        put_setting("rotation_grace_minutes", "$v", now)?
+    }
+    let s: Settings = load_settings()?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "settings.update", "settings", "", "{}")
+    api_ok(200, s)
+}
+
+// ---------- Endpoints ----------
+
+@derive(std.Json)
+pub struct EndpointCreateReq {
+    pub name: str,
+    pub slug: Option<str> = .None,
+    pub verification_preset: Option<str> = .None,
+    pub secret: Option<str> = .None,
+    pub reject_invalid: Option<bool> = .None,
+}
+
+@derive(std.Json)
+pub struct EndpointPatchReq {
+    pub name: Option<str> = .None,
+    pub slug: Option<str> = .None,
+    pub verification_preset: Option<str> = .None,
+    pub reject_invalid: Option<bool> = .None,
+    pub replay_tolerance_s: Option<i64> = .None,
+    pub paused: Option<bool> = .None,
+}
+
+@derive(std.Json)
+pub struct EndpointDeleteReq {
+    pub confirm_slug: str,
+}
+
+@derive(std.Json)
+pub struct SecretReq {
+    pub secret: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct TestEventReq {
+    pub body: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct TestEventResponse {
+    pub id: str,
+}
+
+@derive(std.Json)
+pub struct EndpointListResponse {
+    pub data: Vec<EndpointView>,
+}
+
+fn valid_slug(s: str) -> bool {
+    if s.len() < 3 || s.len() > 64 { return false }
+    if s.byte(0) == '-' || s.byte(s.len() - 1) == '-' { return false }
+    for i in 0..s.len() {
+        let b: u8 = s.byte(i)
+        let ok: bool = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+fn slugify_base(name: str) -> str {
+    let lower: str = std.text.lower(name)
+    let out: str = std.text.with_capacity(lower.len())
+    let prev_dash: bool = false
+    for i in 0..lower.len() {
+        let b: u8 = lower.byte(i)
+        let ok: bool = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+        if ok {
+            out.push_scalar(b.to_u32())
+            prev_dash = false
+        } else if !prev_dash && out.len() > 0 {
+            out.push("-")
+            prev_dash = true
+        }
+    }
+    let raw: str = out.trim().clone()
+    let start: u64 = 0
+    while start < raw.len() && raw.byte(start) == '-' { start += 1 }
+    let end: u64 = raw.len()
+    while end > start && raw.byte(end - 1) == '-' { end -= 1 }
+    if end <= start { return "endpoint" }
+    let cap_end: u64 = if end - start > 48 { start + 48 } else { end }
+    let trimmed: str = raw[start..cap_end].clone()
+    if trimmed.len() == 0 { "endpoint" } else { trimmed }
+}
+
+fn slug_exists(slug: str, except_id: str) -> bool needs { sql.Db } fails { sql.Error } {
+    let id: Option<str> = sql.scalar_opt<str>("SELECT id FROM endpoints WHERE slug = ?", [sql.text(slug)])?
+    if id is .Some(found) { return found != except_id }
+    false
+}
+
+fn generated_unique_slug(name: str) -> str needs { sql.Db, std.sys.Random } fails { sql.Error, std.os.Errno } {
+    let base: str = slugify_base(name)
+    let i: u64 = 0
+    while i < 10 {
+        let suffix: str = std.enc.hex_str(random_bytes(3)?.view_of())
+        let candidate: str = "$base-$suffix"
+        if !slug_exists(candidate, "")? { return candidate }
+        i += 1
+    }
+    "endpoint-${std.enc.hex_str(random_bytes(4)?.view_of())}"
+}
+
+pub fn endpoints_list() -> http.Response needs { sql.Db } fails { sql.Error } {
+    let base_url: str = load_settings()?.base_url
+    let rows: Vec<EndpointRow> = sql"SELECT * FROM endpoints WHERE deleted_at_ms IS NULL ORDER BY created_at_ms DESC".query_as<EndpointRow>()?
+    let views: Vec<EndpointView> = []
+    for row in rows {
+        views.push(endpoint_view(row, base_url)?)
+    }
+    api_ok(200, EndpointListResponse { data: views })
+}
+
+pub fn endpoints_create(req: http.Request, ctx: AuthCtx, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error, std.os.Errno, std.crypto.AeadError } {
+    let body: EndpointCreateReq = std.json.decode_bytes<EndpointCreateReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with a name.") }
+    let name: str = body.name.trim().clone()
+    if name.len() < 1 || name.len() > 80 { return api_error(400, "invalid_name", "Name must be 1–80 characters.") }
+    let preset: str = body.verification_preset ?? "posthook"
+    if preset != "posthook" && preset != "github" && preset != "stripe" && preset != "none" {
+        return api_error(400, "invalid_preset", "Preset must be posthook, github, stripe, or none.")
+    }
+    let slug: str = if body.slug is .Some(s) {
+        let v: str = std.text.lower(s.trim())
+        if !valid_slug(v) { return api_error(400, "invalid_slug", "Slug must be 3–64 lowercase letters, digits, or hyphens.") }
+        if slug_exists(v, "")? { return api_error(409, "slug_taken", "That slug is already in use.") }
+        v
+    } else {
+        generated_unique_slug(name)?
+    }
+    let id: str = new_id("ep")?
+    let now: i64 = now_ms()
+    let generated: bool = body.secret is .None || (body.secret is .Some(s) && s.len() == 0)
+    let plain_secret: str = if preset == "none" {
+        ""
+    } else if generated {
+        generated_secret("whsec")?
+    } else {
+        match body.secret {
+            .Some(s) => s,
+            .None => "",
+        }
+    }
+    let sealed: Option<Vec<u8>> = .None
+    let hint: Option<str> = .None
+    let return_secret: Option<str> = .None
+    if preset != "none" {
+        if plain_secret.len() < 8 { return api_error(400, "invalid_secret", "Signing secret must be at least 8 characters.") }
+        sealed = .Some(seal_str(state.master_key.view_of(), endpoint_secret_aad(id.clone()), plain_secret)?)
+        hint = .Some(hint_of(plain_secret))
+        return_secret = .Some(plain_secret)
+    }
+    let reject_invalid: bool = body.reject_invalid ?? true
+    let _ = sql.exec(
+        "INSERT INTO endpoints(id, name, slug, verification_preset, secret_sealed, secret_hint, reject_invalid, replay_tolerance_s, created_at_ms, updated_at_ms) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            sql.text(id.clone()),
+            sql.text(name),
+            sql.text(slug),
+            sql.text(preset),
+            opt_bytes(sealed),
+            opt_text(hint),
+            sql.bool(reject_invalid),
+            sql.int(300),
+            sql.int(now),
+            sql.int(now),
+        ],
+    )?
+    let row: EndpointRow = sql.query_one<EndpointRow>("SELECT * FROM endpoints WHERE id = ?", [sql.text(id.clone())])?
+    let view: EndpointView = endpoint_view(row, load_settings()?.base_url)?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "endpoint.create", "endpoint", id, "{}")
+    api_ok(201, EndpointWithSecret { endpoint: view, secret: return_secret })
+}
+
+pub fn endpoints_get(id: str) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let .Some(row) = endpoint_by_id(id)? else { return api_error(404, "not_found", "Endpoint not found.") }
+    api_ok(200, EndpointEnvelope { endpoint: endpoint_view(row, load_settings()?.base_url)? })
+}
+
+pub fn endpoints_patch(req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error } {
+    let .Some(row) = endpoint_by_id(id.clone())? else { return api_error(404, "not_found", "Endpoint not found.") }
+    let body: EndpointPatchReq = std.json.decode_bytes<EndpointPatchReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected a JSON patch object.") }
+    let now: i64 = now_ms()
+    if body.name is .Some(v) {
+        let name: str = v.trim().clone()
+        if name.len() < 1 || name.len() > 80 { return api_error(400, "invalid_name", "Name must be 1–80 characters.") }
+        let _ = sql.exec("UPDATE endpoints SET name = ?, updated_at_ms = ? WHERE id = ?", [sql.text(name), sql.int(now), sql.text(id.clone())])?
+    }
+    if body.slug is .Some(v) {
+        let slug: str = std.text.lower(v.trim())
+        if !valid_slug(slug) { return api_error(400, "invalid_slug", "Slug must be 3–64 lowercase letters, digits, or hyphens.") }
+        if slug_exists(slug, id.clone())? { return api_error(409, "slug_taken", "That slug is already in use.") }
+        let _ = sql.exec("UPDATE endpoints SET slug = ?, updated_at_ms = ? WHERE id = ?", [sql.text(slug), sql.int(now), sql.text(id.clone())])?
+    }
+    if body.verification_preset is .Some(p) {
+        if p != "posthook" && p != "github" && p != "stripe" && p != "none" {
+            return api_error(400, "invalid_preset", "Preset must be posthook, github, stripe, or none.")
+        }
+        let _ = sql.exec("UPDATE endpoints SET verification_preset = ?, updated_at_ms = ? WHERE id = ?", [sql.text(p), sql.int(now), sql.text(id.clone())])?
+    }
+    if body.reject_invalid is .Some(v) {
+        let _ = sql.exec("UPDATE endpoints SET reject_invalid = ?, updated_at_ms = ? WHERE id = ?", [sql.bool(v), sql.int(now), sql.text(id.clone())])?
+    }
+    if body.replay_tolerance_s is .Some(v) {
+        if v < 0 || v > 86_400 { return api_error(400, "invalid_tolerance", "Replay tolerance must be 0–86400 s.") }
+        let _ = sql.exec("UPDATE endpoints SET replay_tolerance_s = ?, updated_at_ms = ? WHERE id = ?", [sql.int(v), sql.int(now), sql.text(id.clone())])?
+    }
+    if body.paused is .Some(v) {
+        if v {
+            let _ = sql.exec("UPDATE endpoints SET paused_at_ms = COALESCE(paused_at_ms, ?), updated_at_ms = ? WHERE id = ?", [sql.int(now), sql.int(now), sql.text(id.clone())])?
+        } else {
+            let _ = sql.exec("UPDATE endpoints SET paused_at_ms = NULL, updated_at_ms = ? WHERE id = ?", [sql.int(now), sql.text(id.clone())])?
+        }
+    }
+    let fresh: EndpointRow = sql.query_one<EndpointRow>("SELECT * FROM endpoints WHERE id = ?", [sql.text(id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "endpoint.update", "endpoint", id, "{}")
+    api_ok(200, EndpointEnvelope { endpoint: endpoint_view(fresh, load_settings()?.base_url)? })
+}
+
+pub fn endpoints_delete(req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
+    let .Some(row) = endpoint_by_id(id.clone())? else { return api_error(404, "not_found", "Endpoint not found.") }
+    let body: EndpointDeleteReq = std.json.decode_bytes<EndpointDeleteReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Type the endpoint slug to confirm deletion.") }
+    if body.confirm_slug != row.slug { return api_error(400, "slug_mismatch", "Confirmation does not match the endpoint slug.") }
+    let now: i64 = now_ms()
+    let _ = sql.exec("UPDATE endpoints SET deleted_at_ms = ?, updated_at_ms = ? WHERE id = ?", [sql.int(now), sql.int(now), sql.text(id.clone())])?
+    let _ = sql.exec("UPDATE deliveries SET status = 'dead', dead_reason = 'endpoint_deleted', dead_at_ms = ?, next_attempt_at_ms = NULL, claim_token = NULL, lease_expires_at_ms = NULL, updated_at_ms = ? WHERE route_id IN (SELECT id FROM routes WHERE endpoint_id = ?) AND status IN ('queued','retrying','attempting')", [sql.int(now), sql.int(now), sql.text(id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "endpoint.delete", "endpoint", id, "{}")
+    no_content()
+}
+
+pub fn endpoints_rotate_secret(req: http.Request, ctx: AuthCtx, state: AppState, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error, std.os.Errno, std.crypto.AeadError } {
+    let .Some(row) = endpoint_by_id(id.clone())? else { return api_error(404, "not_found", "Endpoint not found.") }
+    let body: SecretReq = std.json.decode_bytes<SecretReq>(req.body_bytes()) ?? SecretReq {}
+    let generated: bool = body.secret is .None || (body.secret is .Some(s) && s.len() == 0)
+    let secret: str = if generated {
+        generated_secret("whsec")?
+    } else {
+        match body.secret {
+            .Some(s) => s,
+            .None => "",
+        }
+    }
+    if secret.len() < 8 { return api_error(400, "invalid_secret", "Signing secret must be at least 8 characters.") }
+    let now: i64 = now_ms()
+    let grace_min: i64 = load_settings()?.rotation_grace_minutes
+    let prev_until: Option<i64> = if grace_min > 0 && row.secret_sealed is .Some(_) { .Some(now + grace_min * 60_000) } else { .None }
+    let sealed: Vec<u8> = seal_str(state.master_key.view_of(), endpoint_secret_aad(id.clone()), secret)?
+    let _ = sql.exec(
+        "UPDATE endpoints SET previous_secret_sealed = ?, previous_secret_hint = ?, previous_secret_until_ms = ?, secret_sealed = ?, secret_hint = ?, updated_at_ms = ? WHERE id = ?",
+        [
+            opt_bytes(row.secret_sealed),
+            opt_text(row.secret_hint),
+            opt_int(prev_until),
+            sql.bytes(sealed.view_of()),
+            sql.text(hint_of(secret)),
+            sql.int(now),
+            sql.text(id.clone()),
+        ],
+    )?
+    let fresh: EndpointRow = sql.query_one<EndpointRow>("SELECT * FROM endpoints WHERE id = ?", [sql.text(id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "endpoint.rotate_secret", "endpoint", id, "{}")
+    api_ok(200, EndpointWithSecret { endpoint: endpoint_view(fresh, load_settings()?.base_url)?, secret: .Some(secret) })
+}
+
+pub fn endpoints_test_event(req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, http.SseHub, std.Log } fails { sql.Error } {
+    let .Some(ep) = endpoint_by_id(id.clone())? else { return api_error(404, "not_found", "Endpoint not found.") }
+    let body: TestEventReq = std.json.decode_bytes<TestEventReq>(req.body_bytes()) ?? TestEventReq {}
+    let raw: str = body.body ?? "{\"test\":true}"
+    let now: i64 = now_ms()
+    let event_id: str = new_id("evt") catch { std.os.Errno { .. } => return api_error(500, "random_failed", "Could not create event.") }
+    let bytes: Vec<u8> = std.bytes.of_str(raw)
+    let stored: StoredEvent = store_event(StoredEventInput {
+        id: event_id.clone(),
+        endpoint: ep,
+        received_at_ms: now,
+        method: "POST",
+        path: "/in/${ep.slug}",
+        query: "",
+        headers_json: "[[\"Content-Type\",\"application/json\"]]",
+        body: bytes,
+        remote_ip: .None,
+        signature_state: "unverified",
+        event_type: "posthook.test",
+        external_id: .None,
+        idempotency_kind: "none",
+        idempotency_key: "none:${event_id}".clone(),
+    }) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal | std.os.Errno { .. } => return api_error(500, "internal_error", "Could not store test event.") }
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "endpoint.test_event", "event", stored.id.clone(), "{}")
+    api_ok(201, TestEventResponse { id: stored.id })
+}
+
+// ---------- API keys ----------
+
+@derive(std.Json)
+pub struct ApiKeyCreateReq {
+    pub name: str,
+    pub preset: Option<str> = .None,
+    pub scopes: Option<Vec<str>> = .None,
+    pub expires_in_days: Option<i64> = .None,
+}
+
+pub fn api_keys_list() -> http.Response needs { sql.Db } fails { sql.Error } {
+    let rows: Vec<ApiKeyRow> = sql"SELECT * FROM api_keys ORDER BY created_at_ms DESC".query_as<ApiKeyRow>()?
+    let views: Vec<ApiKeyView> = []
+    for row in rows { views.push(api_key_view(row)) }
+    api_ok(200, ApiKeyList { data: views })
+}
+
+fn normalize_scopes(preset: Option<str>, scopes: Option<Vec<str>>) -> Vec<str> {
+    let out: Vec<str> = []
+    if scopes is .Some(xs) {
+        for s in xs {
+            if (s == "read" || s == "replay" || s == "manage" || s == "keys") && !out.contains(s) {
+                out.push(s.clone())
+            }
+        }
+        return out
+    }
+    let p: str = preset ?? "operator"
+    if p == "read" || p == "read-only" {
+        out.push("read")
+    } else if p == "admin" {
+        out.push("read")
+        out.push("replay")
+        out.push("manage")
+        out.push("keys")
+    } else {
+        out.push("read")
+        out.push("replay")
+    }
+    out
+}
+
+pub fn api_keys_create(req: http.Request, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error } {
+    let body: ApiKeyCreateReq = std.json.decode_bytes<ApiKeyCreateReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with a name.") }
+    let name: str = body.name.trim().clone()
+    if name.len() < 1 || name.len() > 80 { return api_error(400, "invalid_name", "Name must be 1–80 characters.") }
+    let scopes: Vec<str> = normalize_scopes(body.preset, body.scopes)
+    if scopes.len() == 0 { return api_error(400, "invalid_scopes", "Choose at least one scope.") }
+    let parts: ApiKeyParts = new_api_key_parts() catch { std.os.Errno { .. } => return api_error(500, "random_failed", "Could not create API key.") }
+    let now: i64 = now_ms()
+    let expires: Option<i64> = if body.expires_in_days is .Some(d) && d > 0 { .Some(now + d * 86_400_000) } else { .None }
+    let scopes_json: str = std.json.encode<Vec<str>>(scopes)
+    let _ = sql.exec(
+        "INSERT INTO api_keys(id, name, prefix, token_hash, scopes, created_at_ms, expires_at_ms) VALUES(?, ?, ?, ?, ?, ?, ?)",
+        [sql.text(parts.id.clone()), sql.text(name), sql.text(parts.prefix.clone()), sql.text(parts.token_hash.clone()), sql.text(scopes_json), sql.int(now), opt_int(expires)],
+    )?
+    let row: ApiKeyRow = sql.query_one<ApiKeyRow>("SELECT * FROM api_keys WHERE id = ?", [sql.text(parts.id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "api_key.create", "api_key", parts.id.clone(), "{}")
+    api_ok(201, ApiKeyCreated { api_key: api_key_view(row), token: parts.token })
+}
+
+pub fn api_keys_revoke(ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
+    let .Some(row) = sql.query_opt<ApiKeyRow>("SELECT * FROM api_keys WHERE id = ?", [sql.text(id.clone())])? else { return api_error(404, "not_found", "API key not found.") }
+    if row.revoked_at_ms is .None {
+        let now: i64 = now_ms()
+        let _ = sql.exec("UPDATE api_keys SET revoked_at_ms = ? WHERE id = ?", [sql.int(now), sql.text(id.clone())])?
+    }
+    let fresh: ApiKeyRow = sql.query_one<ApiKeyRow>("SELECT * FROM api_keys WHERE id = ?", [sql.text(id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "api_key.revoke", "api_key", id, "{}")
+    api_ok(200, ApiKeyEnvelope { api_key: api_key_view(fresh) })
+}

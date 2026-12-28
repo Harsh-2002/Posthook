@@ -1,0 +1,584 @@
+namespace posthook
+
+const EVENT_SELECT: str = "SELECT e.id, e.endpoint_id, e.received_at_ms, e.method, e.path, e.query, e.headers_json, e.content_type, e.remote_ip, e.signature_state, e.signature_preset, e.event_type, e.external_id, e.idempotency_kind, e.idempotency_key, e.body_sha256, e.body_size, e.duplicate_count, e.last_duplicate_at_ms, e.expires_at_ms, ep.slug AS endpoint_slug, ep.name AS endpoint_name, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id) AS delivery_count, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id AND d.status = 'delivered') AS delivered_count, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id AND d.status = 'dead') AS dead_count FROM events e JOIN endpoints ep ON ep.id = e.endpoint_id"
+
+const DELIVERY_SELECT: str = "SELECT d.id, d.event_id, d.route_id, d.destination_id, d.origin, d.replay_of_delivery_id, d.status, d.attempts_total, d.automatic_attempts_used, d.max_attempts, d.manual_due, d.next_attempt_at_ms, d.claim_token, d.claim_epoch, d.lease_expires_at_ms, d.last_http_status, d.last_error, d.dead_reason, d.dead_at_ms, d.delivered_at_ms, d.created_at_ms, d.updated_at_ms, dest.name AS destination_name, dest.url AS destination_url, e.endpoint_id AS endpoint_id, ep.slug AS endpoint_slug, e.method AS event_method, e.path AS event_path, e.received_at_ms AS event_received_at_ms, e.signature_state AS event_signature_state FROM deliveries d JOIN destinations dest ON dest.id = d.destination_id JOIN events e ON e.id = d.event_id JOIN endpoints ep ON ep.id = e.endpoint_id"
+
+@derive(std.Json)
+pub struct EventListResponse {
+    pub data: Vec<EventSummary>,
+    pub next_cursor: Option<str>,
+}
+
+pub fn events_list(req: http.Request) -> http.Response needs { sql.Db, std.Log } fails { sql.Error } {
+    let limit: u64 = list_limit(req)
+    let offset: u64 = list_offset(req)
+    let q: str = "${EVENT_SELECT}".clone()
+    let vals: Vec<sql.Val> = []
+    q.push(" WHERE 1 = 1")
+    if query_opt(req, "endpoint_id") is .Some(ep) {
+        q.push(" AND e.endpoint_id = ?")
+        vals.push(sql.text(ep))
+    }
+    if query_opt(req, "method") is .Some(m) {
+        q.push(" AND e.method = ?")
+        vals.push(sql.text(std.text.upper(m)))
+    }
+    if query_opt(req, "signature_state") is .Some(s) {
+        q.push(" AND e.signature_state = ?")
+        vals.push(sql.text(s))
+    }
+    if query_opt(req, "q") is .Some(term) {
+        let like: str = "%${term}%"
+        q.push(" AND (e.id LIKE ? OR e.external_id LIKE ? OR e.event_type LIKE ? OR e.path LIKE ?)")
+        vals.push(sql.text(like.clone()))
+        vals.push(sql.text(like.clone()))
+        vals.push(sql.text(like.clone()))
+        vals.push(sql.text(like))
+    }
+    q.push(" ORDER BY e.received_at_ms DESC, e.id DESC LIMIT ? OFFSET ?")
+    vals.push(sql.int(limit.to_i64()))
+    vals.push(sql.int(offset.to_i64()))
+    let rows: Vec<EventListRow> = sql.query_as<EventListRow>(q, vals.view_of())?
+    let has_more: bool = rows.len() == limit
+    let data: Vec<EventSummary> = []
+    for r in rows {
+        data.push(event_summary_from_row(r))
+    }
+    let next_cursor: Option<str> = if has_more { .Some("${offset + limit}") } else { .None }
+    api_ok(200, EventListResponse { data, next_cursor })
+}
+
+const EVENT_BY_ID_SQL: str = "SELECT e.id, e.endpoint_id, e.received_at_ms, e.method, e.path, e.query, e.headers_json, e.content_type, e.remote_ip, e.signature_state, e.signature_preset, e.event_type, e.external_id, e.idempotency_kind, e.idempotency_key, e.body_sha256, e.body_size, e.duplicate_count, e.last_duplicate_at_ms, e.expires_at_ms, ep.slug AS endpoint_slug, ep.name AS endpoint_name, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id) AS delivery_count, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id AND d.status = 'delivered') AS delivered_count, (SELECT count(*) FROM deliveries d WHERE d.event_id = e.id AND d.status = 'dead') AS dead_count FROM events e JOIN endpoints ep ON ep.id = e.endpoint_id WHERE e.id = ?"
+
+fn event_list_row_by_id(id: str) -> Option<EventListRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<EventListRow>(EVENT_BY_ID_SQL, [sql.text(id)])?
+}
+
+fn delivery_list_for_event(event_id: str) -> Vec<DeliverySummary> needs { sql.Db } fails { sql.Error } {
+    let sql_text: str = "${DELIVERY_SELECT} WHERE d.event_id = ? ORDER BY d.created_at_ms ASC"
+    let rows: Vec<DeliveryListRow> = sql.query_as<DeliveryListRow>(sql_text, [sql.text(event_id)])?
+    let out: Vec<DeliverySummary> = []
+    for r in rows {
+        out.push(delivery_summary_from_row(r))
+    }
+    out
+}
+
+pub fn event_detail_from_row(r: EventListRow) -> EventDetail needs { sql.Db, std.Log } fails { sql.Error } {
+    let body: Vec<u8> = event_body(r.id.clone())?
+    let utf8: bool = value_is_utf8(body.view_of())
+    let body_text: Option<str> = if utf8 {
+        .Some(std.bytes.to_str(body.view_of()) catch { std.Malformed { .. } => { note_handled_error("invalid utf8"); "" } })
+    } else {
+        .None
+    }
+    let body_b64: Option<str> = if utf8 {
+        .None
+    } else {
+        .Some(std.enc.base64_str(body.view_of(), .Standard))
+    }
+    let headers_pairs: Vec<HeaderPair> = headers_from_json(r.headers_json.clone())
+    let headers: Vec<Vec<str>> = []
+    for h in headers_pairs {
+        let pair: Vec<str> = [h.name.clone(), h.value.clone()]
+        headers.push(pair)
+    }
+    let summary: EventSummary = event_summary_from_row(r)
+    EventDetail {
+        id: summary.id,
+        endpoint_id: summary.endpoint_id,
+        endpoint_slug: summary.endpoint_slug,
+        endpoint_name: summary.endpoint_name,
+        received_at_ms: summary.received_at_ms,
+        method: summary.method,
+        path: summary.path,
+        query: summary.query,
+        content_type: summary.content_type,
+        signature_state: summary.signature_state,
+        signature_preset: summary.signature_preset,
+        event_type: summary.event_type,
+        external_id: summary.external_id,
+        body_size: summary.body_size,
+        duplicate_count: summary.duplicate_count,
+        delivery_count: summary.delivery_count,
+        delivered_count: summary.delivered_count,
+        dead_count: summary.dead_count,
+        headers,
+        body_text,
+        body_base64: body_b64,
+        body_encoding: if utf8 { "utf8" } else { "base64" },
+        idempotency_kind: r.idempotency_kind.clone(),
+        idempotency_key: r.idempotency_key.clone(),
+        body_sha256: r.body_sha256.clone(),
+        last_duplicate_at_ms: r.last_duplicate_at_ms,
+    }
+}
+
+pub fn events_get(req: http.Request, id: str) -> http.Response needs { sql.Db, std.Log } fails { sql.Error } {
+    let _ = req
+    let row_opt: Option<EventListRow> = event_list_row_by_id(id.clone())?
+    let .Some(row) = row_opt else { return api_error(404, "not_found", "Event not found.") }
+    let detail: EventDetail = event_detail_from_row(row)?
+    let deliveries: Vec<DeliverySummary> = delivery_list_for_event(id)?
+    api_ok(200, EventDetailEnvelope { event: detail, deliveries })
+}
+
+pub fn events_body(req: http.Request, id: str) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let _ = req
+    let .Some(ev) = event_by_id(id.clone())? else { return api_error(404, "not_found", "Event not found.") }
+    let body: Vec<u8> = event_body(id.clone())?
+    let ct: str = if ev.content_type.len() > 0 { ev.content_type.clone() } else { "application/octet-stream" }
+    let resp = http.Response.bytes(200, body).with_content_type(ct)
+    resp.with_header("Cache-Control", "no-store")
+        .with_header("Content-Disposition", "attachment; filename=\"event-body.bin\"")
+        .with_header("X-Posthook-Event", ev.id.clone())
+        .with_header("X-Posthook-Body-SHA256", ev.body_sha256.clone())
+}
+
+@derive(std.Json)
+pub struct ReplayReq {
+    pub route_ids: Option<Vec<str>> = .None,
+    pub allow_active_duplicates: Option<bool> = .None,
+}
+
+@derive(std.Json)
+pub struct ReplayResponse {
+    pub created: i64,
+    pub skipped: i64,
+    pub delivery_ids: Vec<str>,
+}
+
+pub struct ReplayResult {
+    pub created: i64,
+    pub skipped: i64,
+    pub delivery_ids: Vec<str>,
+}
+
+pub fn replay_event(event: EventRow, route_ids: Option<Vec<str>>, allow_active: bool, now: i64) -> ReplayResult needs { sql.Db, std.sys.Clock, std.sys.Random, http.SseHub } fails { sql.Error, std.os.Errno } {
+    let settings: Settings = load_settings()?
+    let body: Vec<u8> = event_body(event.id.clone())?
+    let headers_json: str = sql.scalar_opt<str>("SELECT headers_json FROM events WHERE id = ?", [sql.text(event.id.clone())])? ?? "[]"
+    let routes: Vec<RouteRow> = sql.query_as<RouteRow>(
+        "SELECT * FROM routes WHERE endpoint_id = ? AND deleted_at_ms IS NULL AND enabled = 1 ORDER BY created_at_ms ASC",
+        [sql.text(event.endpoint_id.clone())],
+    )?
+    let created: i64 = 0
+    let skipped: i64 = 0
+    let ids: Vec<str> = []
+    let ev_id: str = event.id.clone()
+    let ev_endpoint_id: str = event.endpoint_id.clone()
+    for route in routes {
+        let allowed_route: bool = if route_ids is .Some(want) {
+            if want.len() == 0 { true } else { want.contains(route.id.clone()) }
+        } else {
+            true
+        }
+        if !allowed_route { continue }
+        let matched: bool = filter_matches(route.filter_json, EventMat {
+            method: event.method.clone(),
+            path: event.path.clone(),
+            query: event.query.clone(),
+            headers: headers_from_json(headers_json),
+            body: body.clone(),
+        })
+        if !matched { continue }
+        let dest_rows: Vec<StrCol> = sql.query_as<StrCol>(
+            "SELECT rd.destination_id AS value FROM route_destinations rd JOIN destinations d ON d.id = rd.destination_id WHERE rd.route_id = ? AND d.deleted_at_ms IS NULL ORDER BY rd.position ASC",
+            [sql.text(route.id)],
+        )?
+        for d in dest_rows {
+            let dest_id: str = d.value.clone()
+            let active: i64 = sql.scalar<i64>(
+                "SELECT count(*) FROM deliveries WHERE event_id = ? AND route_id = ? AND destination_id = ? AND status IN ('queued','attempting','retrying')",
+                [sql.text(ev_id), sql.text(route.id), sql.text(dest_id)],
+            )?
+            if active > 0 && !allow_active {
+                skipped += 1
+                continue
+            }
+            let did: str = new_id("dlv")?
+            let max_att: i64 = settings.max_attempts
+            let _ = sql"INSERT INTO deliveries(id, event_id, route_id, destination_id, origin, status, attempts_total, automatic_attempts_used, max_attempts, manual_due, next_attempt_at_ms, claim_epoch, created_at_ms, updated_at_ms) VALUES(${did}, ${ev_id}, ${route.id}, ${dest_id}, 'replay', 'queued', 0, 0, ${max_att}, 0, ${now}, 0, ${now}, ${now})".exec()?
+            publish_delivery_updated(did, ev_id, ev_endpoint_id, "queued")
+            ids.push(did)
+            created += 1
+        }
+    }
+    ReplayResult { created, skipped, delivery_ids: ids }
+}
+
+pub fn events_replay(req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, http.SseHub, std.Log } fails { sql.Error, std.os.Errno } {
+    let .Some(ev) = event_by_id(id.clone())? else { return api_error(404, "not_found", "Event not found.") }
+    let body: ReplayReq = std.json.decode_bytes<ReplayReq>(req.body_bytes()) ?? ReplayReq {}
+    let allow: bool = body.allow_active_duplicates ?? false
+    let now: i64 = now_ms()
+    let res: ReplayResult = replay_event(ev, body.route_ids, allow, now)?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "event.replay", "event", id, "{}")
+    api_ok(200, ReplayResponse { created: res.created, skipped: res.skipped, delivery_ids: res.delivery_ids })
+}
+
+@derive(std.Json)
+pub struct BulkReplayReq {
+    pub event_ids: Vec<str> = [],
+    pub allow_active_duplicates: Option<bool> = .None,
+}
+
+@derive(std.Json)
+pub struct BulkReplayItem {
+    pub event_id: str,
+    pub created: i64,
+    pub skipped: i64,
+}
+
+@derive(std.Json)
+pub struct BulkReplayResponse {
+    pub created: i64,
+    pub skipped: i64,
+    pub results: Vec<BulkReplayItem>,
+}
+
+pub fn events_replay_bulk(req: http.Request, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, http.SseHub, std.Log } fails { sql.Error, std.os.Errno } {
+    let body: BulkReplayReq = std.json.decode_bytes<BulkReplayReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with event_ids.") }
+    if body.event_ids.len() == 0 { return api_error(400, "bad_request", "Choose at least one event.") }
+    if body.event_ids.len() > 100 { return api_error(400, "too_many", "Replay at most 100 events at a time.") }
+    let allow: bool = body.allow_active_duplicates ?? false
+    let now: i64 = now_ms()
+    let total_created: i64 = 0
+    let total_skipped: i64 = 0
+    let results: Vec<BulkReplayItem> = []
+    for eid in body.event_ids {
+        if event_by_id(eid.clone())? is .Some(ev) {
+            let r: ReplayResult = replay_event(ev, .None, allow, now)?
+            total_created += r.created
+            total_skipped += r.skipped
+            results.push(BulkReplayItem { event_id: eid.clone(), created: r.created, skipped: r.skipped })
+        } else {
+            results.push(BulkReplayItem { event_id: eid.clone(), created: 0, skipped: 0 })
+        }
+    }
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "event.replay_bulk", "event", "", "{}")
+    api_ok(200, BulkReplayResponse { created: total_created, skipped: total_skipped, results })
+}
+
+@derive(std.Json)
+pub struct FilterPreviewReq {
+    pub endpoint_id: str,
+    pub filter: Filter,
+    pub limit: Option<u64> = .None,
+}
+
+@derive(std.Json)
+pub struct FilterPreviewResponse {
+    pub matched: i64,
+    pub unmatched: i64,
+    pub samples: Vec<EventSummary>,
+}
+
+pub fn filters_preview(req: http.Request) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let body: FilterPreviewReq = std.json.decode_bytes<FilterPreviewReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with endpoint_id and filter.") }
+    if validate_filter(body.filter) is .Some(msg) { return api_error(400, "invalid_filter", msg) }
+    let filter_json: str = filter_to_json(body.filter)
+    let want: u64 = body.limit ?? 5
+    let max_samples: u64 = if want > 20 { 20 } else { want }
+    let sql_text: str = "${EVENT_SELECT} WHERE e.endpoint_id = ? ORDER BY e.received_at_ms DESC, e.id DESC LIMIT 200"
+    let rows: Vec<EventListRow> = sql.query_as<EventListRow>(sql_text, [sql.text(body.endpoint_id.clone())])?
+    let matched: i64 = 0
+    let unmatched: i64 = 0
+    let samples: Vec<EventSummary> = []
+    for r in rows {
+        let rb: Vec<u8> = event_body(r.id.clone())?
+        let ok: bool = filter_matches(.Some(filter_json.clone()), EventMat {
+            method: r.method.clone(),
+            path: r.path.clone(),
+            query: r.query.clone(),
+            headers: headers_from_json(r.headers_json.clone()),
+            body: rb,
+        })
+        if ok {
+            matched += 1
+            if samples.len() < max_samples {
+                samples.push(event_summary_from_row(r))
+            }
+        } else {
+            unmatched += 1
+        }
+    }
+    api_ok(200, FilterPreviewResponse { matched, unmatched, samples })
+}
+
+@derive(std.Json)
+pub struct DeliveryListResponse {
+    pub data: Vec<DeliverySummary>,
+    pub next_cursor: Option<str>,
+}
+
+pub fn deliveries_list(req: http.Request) -> http.Response needs { sql.Db, std.Log } fails { sql.Error } {
+    let limit: u64 = list_limit(req)
+    let offset: u64 = list_offset(req)
+    let q: str = "${DELIVERY_SELECT} WHERE 1 = 1"
+    let vals: Vec<sql.Val> = []
+    if query_opt(req, "status") is .Some(s) {
+        q.push(" AND d.status = ?")
+        vals.push(sql.text(s))
+    }
+    if query_opt(req, "endpoint_id") is .Some(ep) {
+        q.push(" AND e.endpoint_id = ?")
+        vals.push(sql.text(ep))
+    }
+    if query_opt(req, "destination_id") is .Some(dst) {
+        q.push(" AND d.destination_id = ?")
+        vals.push(sql.text(dst))
+    }
+    if query_opt(req, "event_id") is .Some(eid) {
+        q.push(" AND d.event_id = ?")
+        vals.push(sql.text(eid))
+    }
+    q.push(" ORDER BY d.updated_at_ms DESC, d.id DESC LIMIT ? OFFSET ?")
+    vals.push(sql.int(limit.to_i64()))
+    vals.push(sql.int(offset.to_i64()))
+    let rows: Vec<DeliveryListRow> = sql.query_as<DeliveryListRow>(q, vals.view_of())?
+    let has_more: bool = rows.len() == limit
+    let data: Vec<DeliverySummary> = []
+    for r in rows {
+        data.push(delivery_summary_from_row(r))
+    }
+    let next_cursor: Option<str> = if has_more { .Some("${offset + limit}") } else { .None }
+    api_ok(200, DeliveryListResponse { data, next_cursor })
+}
+
+const DELIVERY_BY_ID_SQL: str = "SELECT d.id, d.event_id, d.route_id, d.destination_id, d.origin, d.replay_of_delivery_id, d.status, d.attempts_total, d.automatic_attempts_used, d.max_attempts, d.manual_due, d.next_attempt_at_ms, d.claim_token, d.claim_epoch, d.lease_expires_at_ms, d.last_http_status, d.last_error, d.dead_reason, d.dead_at_ms, d.delivered_at_ms, d.created_at_ms, d.updated_at_ms, dest.name AS destination_name, dest.url AS destination_url, e.endpoint_id AS endpoint_id, ep.slug AS endpoint_slug, e.method AS event_method, e.path AS event_path, e.received_at_ms AS event_received_at_ms, e.signature_state AS event_signature_state FROM deliveries d JOIN destinations dest ON dest.id = d.destination_id JOIN events e ON e.id = d.event_id JOIN endpoints ep ON ep.id = e.endpoint_id WHERE d.id = ?"
+
+fn delivery_list_row_by_id(id: str) -> Option<DeliveryListRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<DeliveryListRow>(DELIVERY_BY_ID_SQL, [sql.text(id)])?
+}
+
+pub fn deliveries_get(req: http.Request, id: str) -> http.Response needs { sql.Db, std.Log } fails { sql.Error } {
+    let _ = req
+    let row_opt: Option<DeliveryListRow> = delivery_list_row_by_id(id.clone())?
+    let .Some(row) = row_opt else { return api_error(404, "not_found", "Delivery not found.") }
+    let summary: DeliverySummary = delivery_summary_from_row(row)
+    let ars: Vec<AttemptRow> = sql.query_as<AttemptRow>("SELECT * FROM attempts WHERE delivery_id = ? ORDER BY attempt_no DESC", [sql.text(id.clone())])?
+    let attempts: Vec<AttemptView> = []
+    for a in ars {
+        attempts.push(attempt_view_from_row(a))
+    }
+    api_ok(200, DeliveryDetailEnvelope { delivery: summary, attempts })
+}
+
+@derive(std.Json)
+pub struct BulkActionReq {
+    pub delivery_ids: Vec<str> = [],
+}
+
+@derive(std.Json)
+pub struct BulkActionResult {
+    pub id: str,
+    pub ok: bool,
+    pub error: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct BulkActionResponse {
+    pub updated: i64,
+    pub results: Vec<BulkActionResult>,
+}
+
+@derive(std.Json)
+pub struct DeadDeleteResponse {
+    pub deleted: i64,
+    pub results: Vec<BulkActionResult>,
+}
+
+fn delivery_status_by_id(id: str) -> Option<str> needs { sql.Db } fails { sql.Error } {
+    sql.scalar_opt<str>("SELECT status FROM deliveries WHERE id = ?", [sql.text(id)])?
+}
+
+fn delivery_event_info(id: str) -> Option<(str, str)> needs { sql.Db } fails { sql.Error } {
+    let eid_opt: Option<str> = sql.scalar_opt<str>("SELECT event_id FROM deliveries WHERE id = ?", [sql.text(id)])?
+    let .Some(eid) = eid_opt else { return .None }
+    let ep: Option<str> = sql.scalar_opt<str>("SELECT endpoint_id FROM events WHERE id = ?", [sql.text(eid.clone())])?
+    .Some((eid, ep ?? ""))
+}
+
+fn retry_delivery(id: str, now: i64) -> Result<(), str> needs { sql.Db, http.SseHub } fails { sql.Error } {
+    let st_opt: Option<str> = delivery_status_by_id(id.clone())?
+    let .Some(st) = st_opt else { return .Err("not_found") }
+    if st == "attempting" { return .Err("attempting") }
+    let did: str = id.clone()
+    let _ = sql"UPDATE deliveries SET status = 'queued', manual_due = 1, next_attempt_at_ms = ${now}, dead_reason = NULL, dead_at_ms = NULL, delivered_at_ms = NULL, claim_token = NULL, lease_expires_at_ms = NULL, updated_at_ms = ${now} WHERE id = ${did} AND status <> 'attempting'".exec()?
+    if delivery_event_info(id.clone())? is .Some((eid, ep)) {
+        publish_delivery_updated(id.clone(), eid, ep, "queued")
+    }
+    .Ok(())
+}
+
+fn stop_delivery(id: str, now: i64) -> Result<(), str> needs { sql.Db, http.SseHub } fails { sql.Error } {
+    let st_opt: Option<str> = delivery_status_by_id(id.clone())?
+    let .Some(st) = st_opt else { return .Err("not_found") }
+    if st == "delivered" { return .Err("already_delivered") }
+    let did: str = id.clone()
+    let _ = sql"UPDATE attempts SET state = 'abandoned', finished_at_ms = ${now}, error_code = 'abandoned', error_message = 'stopped_by_operator' WHERE delivery_id = ${did} AND state = 'inflight'".exec()?
+    let _ = sql"UPDATE deliveries SET status = 'dead', dead_reason = 'stopped_by_operator', dead_at_ms = ${now}, next_attempt_at_ms = NULL, claim_token = NULL, lease_expires_at_ms = NULL, updated_at_ms = ${now} WHERE id = ${did} AND status IN ('queued','retrying','attempting')".exec()?
+    if delivery_event_info(id.clone())? is .Some((eid, ep)) {
+        publish_delivery_updated(id.clone(), eid, ep, "dead")
+    }
+    .Ok(())
+}
+
+fn delivery_error_response(code: str) -> http.Response {
+    if code == "not_found" { return api_error(404, "not_found", "Delivery not found.") }
+    if code == "attempting" { return api_error(409, "attempt_in_progress", "An attempt is already in flight. Wait for it to finish.") }
+    if code == "already_delivered" { return api_error(409, "already_delivered", "This delivery already succeeded. Use retry to send it again.") }
+    api_error(400, "invalid_action", "That action is not available for this delivery.")
+}
+
+pub fn deliveries_retry(ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, http.SseHub, std.Log } fails { sql.Error } {
+    let now: i64 = now_ms()
+    match retry_delivery(id.clone(), now)? {
+        .Ok(_) => {
+            audit_best_effort(actor_type_of(ctx), ctx.actor_id, "delivery.retry", "delivery", id.clone(), "{}")
+            let .Some(row) = delivery_list_row_by_id(id.clone())? else { return api_error(404, "not_found", "Delivery not found.") }
+            api_ok(200, DeliveryEnvelope { delivery: delivery_summary_from_row(row) })
+        }
+        .Err(code) => delivery_error_response(code),
+    }
+}
+
+pub fn deliveries_stop(ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, http.SseHub, std.Log } fails { sql.Error } {
+    let now: i64 = now_ms()
+    match stop_delivery(id.clone(), now)? {
+        .Ok(_) => {
+            audit_best_effort(actor_type_of(ctx), ctx.actor_id, "delivery.stop", "delivery", id.clone(), "{}")
+            let .Some(row) = delivery_list_row_by_id(id.clone())? else { return api_error(404, "not_found", "Delivery not found.") }
+            api_ok(200, DeliveryEnvelope { delivery: delivery_summary_from_row(row) })
+        }
+        .Err(code) => delivery_error_response(code),
+    }
+}
+
+pub fn deliveries_retry_bulk(req: http.Request, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, http.SseHub, std.Log } fails { sql.Error } {
+    let body: BulkActionReq = std.json.decode_bytes<BulkActionReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with delivery_ids.") }
+    if body.delivery_ids.len() == 0 { return api_error(400, "bad_request", "Choose at least one delivery.") }
+    if body.delivery_ids.len() > 100 { return api_error(400, "too_many", "Update at most 100 deliveries at a time.") }
+    let now: i64 = now_ms()
+    let updated: i64 = 0
+    let results: Vec<BulkActionResult> = []
+    for did in body.delivery_ids {
+        match retry_delivery(did.clone(), now)? {
+            .Ok(_) => {
+                updated += 1
+                results.push(BulkActionResult { id: did.clone(), ok: true, error: .None })
+            }
+            .Err(code) => results.push(BulkActionResult { id: did.clone(), ok: false, error: .Some(code) }),
+        }
+    }
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "delivery.retry_bulk", "delivery", "", "{}")
+    api_ok(200, BulkActionResponse { updated, results })
+}
+
+pub fn deliveries_stop_bulk(req: http.Request, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, http.SseHub, std.Log } fails { sql.Error } {
+    let body: BulkActionReq = std.json.decode_bytes<BulkActionReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with delivery_ids.") }
+    if body.delivery_ids.len() == 0 { return api_error(400, "bad_request", "Choose at least one delivery.") }
+    if body.delivery_ids.len() > 100 { return api_error(400, "too_many", "Update at most 100 deliveries at a time.") }
+    let now: i64 = now_ms()
+    let updated: i64 = 0
+    let results: Vec<BulkActionResult> = []
+    for did in body.delivery_ids {
+        match stop_delivery(did.clone(), now)? {
+            .Ok(_) => {
+                updated += 1
+                results.push(BulkActionResult { id: did.clone(), ok: true, error: .None })
+            }
+            .Err(code) => results.push(BulkActionResult { id: did.clone(), ok: false, error: .Some(code) }),
+        }
+    }
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "delivery.stop_bulk", "delivery", "", "{}")
+    api_ok(200, BulkActionResponse { updated, results })
+}
+
+pub fn dead_letters_delete(req: http.Request, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, http.SseHub, std.Log } fails { sql.Error } {
+    let body: BulkActionReq = std.json.decode_bytes<BulkActionReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with delivery_ids.") }
+    if body.delivery_ids.len() == 0 { return api_error(400, "bad_request", "Choose at least one dead letter.") }
+    let deleted: i64 = 0
+    let results: Vec<BulkActionResult> = []
+    for did in body.delivery_ids {
+        let st_opt: Option<str> = delivery_status_by_id(did.clone())?
+        if st_opt is .None {
+            results.push(BulkActionResult { id: did.clone(), ok: false, error: .Some("not_found") })
+            continue
+        }
+        let st: str = st_opt ?? ""
+        if st != "dead" {
+            results.push(BulkActionResult { id: did.clone(), ok: false, error: .Some("not_dead") })
+            continue
+        }
+        let id_copy: str = did.clone()
+        let info: Option<(str, str)> = delivery_event_info(did.clone())?
+        let _ = sql"DELETE FROM attempts WHERE delivery_id = ${id_copy}".exec()?
+        let _ = sql"DELETE FROM deliveries WHERE id = ${id_copy} AND status = 'dead'".exec()?
+        if info is .Some((eid, ep)) {
+            publish_delivery_updated(did.clone(), eid, ep, "deleted")
+        }
+        deleted += 1
+        results.push(BulkActionResult { id: did.clone(), ok: true, error: .None })
+    }
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "dead_letter.delete", "delivery", "", "{}")
+    api_ok(200, DeadDeleteResponse { deleted, results })
+}
+
+pub fn overview(_req: http.Request, _state: AppState) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now: i64 = now_ms()
+    let cutoff: i64 = now - 86_400_000
+    let received_24h: i64 = sql.scalar<i64>("SELECT count(*) FROM events WHERE received_at_ms >= ?", [sql.int(cutoff)])?
+    let delivered_24h: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'delivered' AND delivered_at_ms IS NOT NULL AND delivered_at_ms >= ?", [sql.int(cutoff)])?
+    let dead_total: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'dead'", [])?
+    let retrying: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'retrying'", [])?
+    let queued: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'queued'", [])?
+    let oldest: Option<i64> = sql.scalar_opt<i64>("SELECT MIN(next_attempt_at_ms) FROM deliveries WHERE status = 'queued'", [])?
+    let oldest_age: i64 = if oldest is .Some(t) {
+        let a: i64 = now - t
+        if a < 0 { 0 } else { a }
+    } else {
+        0
+    }
+    let signals: SignalsView = SignalsView { received_24h, delivered_24h, dead_total, retrying, queued, oldest_queued_age_ms: oldest_age }
+
+    let recent_sql: str = "${EVENT_SELECT} ORDER BY e.received_at_ms DESC, e.id DESC LIMIT 15"
+    let recent_rows: Vec<EventListRow> = sql.query_as<EventListRow>(recent_sql, [])?
+    let recent_events: Vec<EventSummary> = []
+    for r in recent_rows {
+        recent_events.push(event_summary_from_row(r))
+    }
+
+    let attn_sql: str = "${DELIVERY_SELECT} WHERE d.status IN ('dead','retrying') ORDER BY d.updated_at_ms DESC, d.id DESC LIMIT 10"
+    let attn_rows: Vec<DeliveryListRow> = sql.query_as<DeliveryListRow>(attn_sql, [])?
+    let needs_attention: Vec<DeliverySummary> = []
+    for r in attn_rows {
+        needs_attention.push(delivery_summary_from_row(r))
+    }
+
+    let next_sql: str = "${DELIVERY_SELECT} WHERE d.status IN ('queued','retrying') AND d.next_attempt_at_ms IS NOT NULL ORDER BY d.next_attempt_at_ms ASC, d.id ASC LIMIT 10"
+    let next_rows: Vec<DeliveryListRow> = sql.query_as<DeliveryListRow>(next_sql, [])?
+    let next_retries: Vec<DeliverySummary> = []
+    for r in next_rows {
+        next_retries.push(delivery_summary_from_row(r))
+    }
+
+    let busy_sql: str = "SELECT ep.id AS id, ep.name AS name, ep.slug AS slug, count(e.id) AS event_count FROM endpoints ep LEFT JOIN events e ON e.endpoint_id = ep.id WHERE ep.deleted_at_ms IS NULL GROUP BY ep.id, ep.name, ep.slug ORDER BY event_count DESC LIMIT 5"
+    let busiest: Vec<BusyEndpoint> = sql.query_as<BusyEndpoint>(busy_sql, [])?
+
+    let hour_start: i64 = (now / 3_600_000) * 3_600_000
+    let series: Vec<SeriesPoint> = []
+    let h: i64 = 0
+    while h < 24 {
+        let start: i64 = hour_start - (23 - h) * 3_600_000
+        let end: i64 = start + 3_600_000
+        let rc: i64 = sql.scalar<i64>("SELECT count(*) FROM events WHERE received_at_ms >= ? AND received_at_ms < ?", [sql.int(start), sql.int(end)])?
+        let dc: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'delivered' AND delivered_at_ms IS NOT NULL AND delivered_at_ms >= ? AND delivered_at_ms < ?", [sql.int(start), sql.int(end)])?
+        let deadc: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'dead' AND dead_at_ms IS NOT NULL AND dead_at_ms >= ? AND dead_at_ms < ?", [sql.int(start), sql.int(end)])?
+        series.push(SeriesPoint { hour_start_ms: start, received: rc, delivered: dc, dead: deadc })
+        h += 1
+    }
+    api_ok(200, OverviewResponse { signals, recent_events, needs_attention, next_retries, busiest_endpoints: busiest, series })
+}

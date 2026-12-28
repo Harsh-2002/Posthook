@@ -1,0 +1,29 @@
+namespace posthook
+
+pub const STREAM_TOPIC: str = "posthook"
+
+@derive(std.Json)
+pub struct DeliveryUpdate {
+    pub id: str,
+    pub event_id: str,
+    pub endpoint_id: str,
+    pub status: str,
+}
+
+pub fn publish_frame(event_name: str, id: str, data: str) -> () needs { http.SseHub } {
+    let frame: http.SseFrame = http.SseFrame { event: event_name.clone(), id: id.clone(), data: data.clone() }
+    let _ = http.SseHub.publish(STREAM_TOPIC, frame)
+    ()
+}
+
+pub fn publish_event_received(summary: EventSummary) -> () needs { http.SseHub } {
+    let data: str = std.json.encode<EventSummary>(summary.clone())
+    let eid: str = summary.id.clone()
+    publish_frame("event.received", eid, data)
+}
+
+pub fn publish_delivery_updated(delivery_id: str, event_id: str, endpoint_id: str, status: str) -> () needs { http.SseHub } {
+    let upd: DeliveryUpdate = DeliveryUpdate { id: delivery_id.clone(), event_id: event_id.clone(), endpoint_id: endpoint_id.clone(), status: status.clone() }
+    let data: str = std.json.encode<DeliveryUpdate>(upd)
+    publish_frame("delivery.updated", delivery_id, data)
+}

@@ -1,0 +1,444 @@
+namespace posthook
+
+pub fn trim_trailing_slash(base: str) -> str {
+    let s: str = base.trim().clone()
+    while s.len() > 1 && s.ends_with("/") {
+        s = s[0..s.len() - 1].clone()
+    }
+    s
+}
+
+pub fn ingress_url(base_url: str, slug: str) -> str {
+    "${trim_trailing_slash(base_url)}/in/$slug"
+}
+
+@derive(std.Json)
+pub struct EndpointView {
+    pub id: str,
+    pub name: str,
+    pub slug: str,
+    pub verification_preset: str,
+    pub secret_hint: Option<str>,
+    pub previous_secret_hint: Option<str>,
+    pub previous_secret_until_ms: Option<i64>,
+    pub reject_invalid: bool,
+    pub replay_tolerance_s: i64,
+    pub paused: bool,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub ingress_url: str,
+    pub event_count: i64,
+    pub route_count: i64,
+}
+
+@derive(std.Json)
+pub struct EndpointEnvelope {
+    pub endpoint: EndpointView,
+}
+
+@derive(std.Json)
+pub struct EndpointWithSecret {
+    pub endpoint: EndpointView,
+    pub secret: Option<str>,
+}
+
+@derive(sql.Row, std.Json)
+pub struct DestinationRef {
+    pub id: str,
+    pub name: str,
+    pub url: str,
+}
+
+@derive(std.Json)
+pub struct DestinationView {
+    pub id: str,
+    pub name: str,
+    pub url: str,
+    pub method: str,
+    pub signing_secret_hint: Option<str>,
+    pub previous_signing_secret_hint: Option<str>,
+    pub previous_signing_secret_until_ms: Option<i64>,
+    pub extra_header_names: Vec<str>,
+    pub timeout_ms: Option<i64>,
+    pub ssrf_policy: str,
+    pub allow_http: bool,
+    pub paused: bool,
+    pub breaker_open_until_ms: Option<i64>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+@derive(std.Json)
+pub struct DestinationEnvelope {
+    pub destination: DestinationView,
+}
+
+@derive(std.Json)
+pub struct DestinationWithSecret {
+    pub destination: DestinationView,
+    pub signing_secret: Option<str>,
+}
+
+@derive(std.Json)
+pub struct RouteView {
+    pub id: str,
+    pub endpoint_id: str,
+    pub name: str,
+    pub enabled: bool,
+    pub filter: Option<Filter>,
+    pub transform: str,
+    pub destination_ids: Vec<str>,
+    pub destinations: Vec<DestinationRef>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+@derive(std.Json)
+pub struct RouteEnvelope {
+    pub route: RouteView,
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct EventListRow {
+    pub id: str,
+    pub endpoint_id: str,
+    pub received_at_ms: i64,
+    pub method: str,
+    pub path: str,
+    pub query: str,
+    pub headers_json: str,
+    pub content_type: str,
+    pub remote_ip: Option<str>,
+    pub signature_state: str,
+    pub signature_preset: str,
+    pub event_type: str,
+    pub external_id: Option<str>,
+    pub idempotency_kind: str,
+    pub idempotency_key: str,
+    pub body_sha256: str,
+    pub body_size: i64,
+    pub duplicate_count: i64,
+    pub last_duplicate_at_ms: Option<i64>,
+    pub expires_at_ms: i64,
+    pub endpoint_slug: str,
+    pub endpoint_name: str,
+    pub delivery_count: i64,
+    pub delivered_count: i64,
+    pub dead_count: i64,
+}
+
+@derive(std.Json)
+pub struct EventSummary {
+    pub id: str,
+    pub endpoint_id: str,
+    pub endpoint_slug: str,
+    pub endpoint_name: str,
+    pub received_at_ms: i64,
+    pub method: str,
+    pub path: str,
+    pub query: str,
+    pub content_type: str,
+    pub signature_state: str,
+    pub signature_preset: str,
+    pub event_type: str,
+    pub external_id: Option<str>,
+    pub body_size: i64,
+    pub duplicate_count: i64,
+    pub delivery_count: i64,
+    pub delivered_count: i64,
+    pub dead_count: i64,
+}
+
+@derive(std.Json)
+pub struct EventDetail {
+    pub id: str,
+    pub endpoint_id: str,
+    pub endpoint_slug: str,
+    pub endpoint_name: str,
+    pub received_at_ms: i64,
+    pub method: str,
+    pub path: str,
+    pub query: str,
+    pub content_type: str,
+    pub signature_state: str,
+    pub signature_preset: str,
+    pub event_type: str,
+    pub external_id: Option<str>,
+    pub body_size: i64,
+    pub duplicate_count: i64,
+    pub delivery_count: i64,
+    pub delivered_count: i64,
+    pub dead_count: i64,
+    pub headers: Vec<Vec<str>>,
+    pub body_text: Option<str>,
+    pub body_base64: Option<str>,
+    pub body_encoding: str,
+    pub idempotency_kind: str,
+    pub idempotency_key: str,
+    pub body_sha256: str,
+    pub last_duplicate_at_ms: Option<i64>,
+}
+
+@derive(std.Json)
+pub struct EventDetailEnvelope {
+    pub event: EventDetail,
+    pub deliveries: Vec<DeliverySummary>,
+}
+
+pub fn event_summary_from_row(r: EventListRow) -> EventSummary {
+    EventSummary {
+        id: r.id.clone(),
+        endpoint_id: r.endpoint_id.clone(),
+        endpoint_slug: r.endpoint_slug.clone(),
+        endpoint_name: r.endpoint_name.clone(),
+        received_at_ms: r.received_at_ms,
+        method: r.method.clone(),
+        path: r.path.clone(),
+        query: r.query.clone(),
+        content_type: r.content_type.clone(),
+        signature_state: r.signature_state.clone(),
+        signature_preset: r.signature_preset.clone(),
+        event_type: r.event_type.clone(),
+        external_id: r.external_id.clone(),
+        body_size: r.body_size,
+        duplicate_count: r.duplicate_count,
+        delivery_count: r.delivery_count,
+        delivered_count: r.delivered_count,
+        dead_count: r.dead_count,
+    }
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct DeliveryListRow {
+    pub id: str,
+    pub event_id: str,
+    pub route_id: str,
+    pub destination_id: str,
+    pub origin: str,
+    pub replay_of_delivery_id: Option<str>,
+    pub status: str,
+    pub attempts_total: i64,
+    pub automatic_attempts_used: i64,
+    pub max_attempts: i64,
+    pub manual_due: bool,
+    pub next_attempt_at_ms: Option<i64>,
+    pub claim_token: Option<str>,
+    pub claim_epoch: i64,
+    pub lease_expires_at_ms: Option<i64>,
+    pub last_http_status: Option<i64>,
+    pub last_error: Option<str>,
+    pub dead_reason: Option<str>,
+    pub dead_at_ms: Option<i64>,
+    pub delivered_at_ms: Option<i64>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub destination_name: str,
+    pub destination_url: str,
+    pub endpoint_id: str,
+    pub endpoint_slug: str,
+    pub event_method: str,
+    pub event_path: str,
+    pub event_received_at_ms: i64,
+    pub event_signature_state: str,
+}
+
+@derive(std.Json)
+pub struct EventBrief {
+    pub id: str,
+    pub endpoint_id: str,
+    pub endpoint_slug: str,
+    pub method: str,
+    pub path: str,
+    pub received_at_ms: i64,
+    pub signature_state: str,
+}
+
+@derive(std.Json)
+pub struct DeliverySummary {
+    pub id: str,
+    pub event_id: str,
+    pub route_id: str,
+    pub destination_id: str,
+    pub destination_name: str,
+    pub destination_url: str,
+    pub status: str,
+    pub origin: str,
+    pub attempts_total: i64,
+    pub automatic_attempts_used: i64,
+    pub max_attempts: i64,
+    pub next_attempt_at_ms: Option<i64>,
+    pub last_http_status: Option<i64>,
+    pub last_error: Option<str>,
+    pub dead_reason: Option<str>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub event: EventBrief,
+}
+
+pub fn delivery_summary_from_row(r: DeliveryListRow) -> DeliverySummary {
+    DeliverySummary {
+        id: r.id.clone(),
+        event_id: r.event_id.clone(),
+        route_id: r.route_id.clone(),
+        destination_id: r.destination_id.clone(),
+        destination_name: r.destination_name.clone(),
+        destination_url: r.destination_url.clone(),
+        status: r.status.clone(),
+        origin: r.origin.clone(),
+        attempts_total: r.attempts_total,
+        automatic_attempts_used: r.automatic_attempts_used,
+        max_attempts: r.max_attempts,
+        next_attempt_at_ms: r.next_attempt_at_ms,
+        last_http_status: r.last_http_status,
+        last_error: r.last_error.clone(),
+        dead_reason: r.dead_reason.clone(),
+        created_at_ms: r.created_at_ms,
+        updated_at_ms: r.updated_at_ms,
+        event: EventBrief {
+            id: r.event_id.clone(),
+            endpoint_id: r.endpoint_id.clone(),
+            endpoint_slug: r.endpoint_slug.clone(),
+            method: r.event_method.clone(),
+            path: r.event_path.clone(),
+            received_at_ms: r.event_received_at_ms,
+            signature_state: r.event_signature_state.clone(),
+        },
+    }
+}
+
+@derive(std.Json)
+pub struct DeliveryEnvelope {
+    pub delivery: DeliverySummary,
+}
+
+@derive(std.Json)
+pub struct AttemptView {
+    pub id: str,
+    pub delivery_id: str,
+    pub attempt_no: i64,
+    pub manual: bool,
+    pub state: str,
+    pub started_at_ms: i64,
+    pub finished_at_ms: Option<i64>,
+    pub duration_ms: Option<i64>,
+    pub request_headers_json: str,
+    pub request_body_sha256: str,
+    pub request_body_bytes: i64,
+    pub http_status: Option<i64>,
+    pub error_code: Option<str>,
+    pub error_message: Option<str>,
+    pub response_headers_json: Option<str>,
+    pub response_body_text: Option<str>,
+    pub response_body_base64: Option<str>,
+    pub response_body_bytes: Option<i64>,
+    pub response_truncated: bool,
+}
+
+pub fn attempt_view_from_row(r: AttemptRow) -> AttemptView needs { std.Log } {
+    let text: Option<str> = .None
+    let b64: Option<str> = .None
+    if r.response_body_prefix is .Some(bytes) {
+        if value_is_utf8(bytes) {
+            text = .Some(std.bytes.to_str(bytes) catch { std.Malformed { .. } => { note_handled_error("invalid utf8"); "" } })
+        } else {
+            b64 = .Some(std.enc.base64_str(bytes, .Standard))
+        }
+    }
+    AttemptView {
+        id: r.id.clone(),
+        delivery_id: r.delivery_id.clone(),
+        attempt_no: r.attempt_no,
+        manual: r.manual,
+        state: r.state.clone(),
+        started_at_ms: r.started_at_ms,
+        finished_at_ms: r.finished_at_ms,
+        duration_ms: r.duration_ms,
+        request_headers_json: r.request_headers_json.clone(),
+        request_body_sha256: r.request_body_sha256.clone(),
+        request_body_bytes: r.request_body_bytes,
+        http_status: r.http_status,
+        error_code: r.error_code.clone(),
+        error_message: r.error_message.clone(),
+        response_headers_json: r.response_headers_json.clone(),
+        response_body_text: text,
+        response_body_base64: b64,
+        response_body_bytes: r.response_body_bytes,
+        response_truncated: r.response_truncated,
+    }
+}
+
+@derive(std.Json)
+pub struct DeliveryDetailEnvelope {
+    pub delivery: DeliverySummary,
+    pub attempts: Vec<AttemptView>,
+}
+
+@derive(std.Json)
+pub struct ListResponse<T: std.Json> {
+    pub data: Vec<T>,
+    pub next_cursor: Option<str>,
+}
+
+@derive(std.Json)
+pub struct ApiKeyView {
+    pub id: str,
+    pub name: str,
+    pub prefix: str,
+    pub scopes: Vec<str>,
+    pub created_at_ms: i64,
+    pub last_used_at_ms: Option<i64>,
+    pub expires_at_ms: Option<i64>,
+    pub revoked_at_ms: Option<i64>,
+}
+
+@derive(std.Json)
+pub struct ApiKeyList {
+    pub data: Vec<ApiKeyView>,
+}
+
+@derive(std.Json)
+pub struct ApiKeyEnvelope {
+    pub api_key: ApiKeyView,
+}
+
+@derive(std.Json)
+pub struct ApiKeyCreated {
+    pub api_key: ApiKeyView,
+    pub token: str,
+}
+
+@derive(std.Json)
+pub struct SignalsView {
+    pub received_24h: i64,
+    pub delivered_24h: i64,
+    pub dead_total: i64,
+    pub retrying: i64,
+    pub queued: i64,
+    pub oldest_queued_age_ms: i64,
+}
+
+@derive(sql.Row, std.Json)
+pub struct BusyEndpoint {
+    pub id: str,
+    pub name: str,
+    pub slug: str,
+    pub event_count: i64,
+}
+
+@derive(std.Json)
+pub struct SeriesPoint {
+    pub hour_start_ms: i64,
+    pub received: i64,
+    pub delivered: i64,
+    pub dead: i64,
+}
+
+@derive(std.Json)
+pub struct OverviewResponse {
+    pub signals: SignalsView,
+    pub recent_events: Vec<EventSummary>,
+    pub needs_attention: Vec<DeliverySummary>,
+    pub next_retries: Vec<DeliverySummary>,
+    pub busiest_endpoints: Vec<BusyEndpoint>,
+    pub series: Vec<SeriesPoint>,
+}

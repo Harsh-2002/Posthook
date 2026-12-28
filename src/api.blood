@@ -1,0 +1,195 @@
+namespace posthook
+
+fn is_mutation(m: http.Method) -> bool {
+    match m {
+        .Post => true,
+        .Put => true,
+        .Patch => true,
+        .Delete => true,
+        _ => false,
+    }
+}
+
+fn required_scope(method: http.Method, rel: str) -> str {
+    if method is .Get || method is .Head { return "read" }
+    if rel == "setup" || rel == "session" { return "" }
+    if rel == "api-keys" || rel.starts_with("api-keys/") { return "keys" }
+    if rel == "filters/preview" { return "read" }
+    if rel == "events/replay" || rel.ends_with("/replay") { return "replay" }
+    if rel.starts_with("deliveries") || rel.starts_with("dead-letters") { return "replay" }
+    "manage"
+}
+
+pub fn handle_api(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, http.Client, http.SseHub, std.Log } {
+    try {
+        dispatch_api(req, state)?
+    } catch {
+        err => {
+            let _ = err
+            api_error(500, "internal_error", "Internal server error.")
+        }
+    }
+}
+
+fn dispatch_api(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, http.Client, http.SseHub, std.Log } fails { sql.Error, std.os.Errno, std.crypto.AeadError } {
+    let path: str = req_path(req)
+    if !path.starts_with("/api/v1") { return api_error(404, "not_found", "Not found.") }
+    let rel: str = if path.len() > 8 { path[8..path.len()].clone() } else { "" }
+    let method: http.Method = req.method()
+    let segs: Vec<str> = if rel.len() == 0 { [] } else { rel.split("/") }
+
+    if rel == "session" {
+        if method is .Get { return session_get(req, state)? }
+        if method is .Post { return login_post(req, state)? }
+        if method is .Delete { return logout_delete(req, state)? }
+        return api_error(405, "method_not_allowed", "Method not allowed.")
+    }
+    if rel == "setup" {
+        if method is .Post { return setup_post(req, state)? }
+        return api_error(405, "method_not_allowed", "Method not allowed.")
+    }
+
+    let ctx_opt: Option<AuthCtx> = authenticate(req, state)
+    let .Some(ctx) = ctx_opt else { return api_error(401, "unauthorized", "Sign in or provide an API key.") }
+    let scope: str = required_scope(method, rel.clone())
+    if scope.len() > 0 && !ctx.can(scope.clone()) {
+        return api_error(403, "forbidden", "This API key does not have the required scope.")
+    }
+    if is_mutation(method) {
+        let settings: Settings = load_settings()?
+        if !csrf_ok(req, ctx, settings) {
+            return api_error(403, "csrf_failed", "The request did not pass the CSRF or origin check.")
+        }
+    }
+
+    if rel == "settings" {
+        if method is .Get { return settings_get()? }
+        if method is .Patch { return settings_patch(req, ctx)? }
+        return api_error(405, "method_not_allowed", "Method not allowed.")
+    }
+    if rel == "overview" {
+        if method is .Get { return overview(req, state)? }
+        return api_error(405, "method_not_allowed", "Method not allowed.")
+    }
+    if rel == "filters/preview" {
+        if method is .Post { return filters_preview(req)? }
+        return api_error(405, "method_not_allowed", "Method not allowed.")
+    }
+
+    if segs.len() > 0 && segs[0] == "endpoints" {
+        if segs.len() == 1 {
+            if method is .Get { return endpoints_list()? }
+            if method is .Post { return endpoints_create(req, ctx, state)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        let id: str = segs[1].clone()
+        if segs.len() == 2 {
+            if method is .Get { return endpoints_get(id)? }
+            if method is .Patch { return endpoints_patch(req, ctx, id)? }
+            if method is .Delete { return endpoints_delete(req, ctx, id)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        if segs.len() == 3 && segs[2] == "rotate-secret" && method is .Post {
+            return endpoints_rotate_secret(req, ctx, state, id)?
+        }
+        if segs.len() == 3 && segs[2] == "test-event" && method is .Post {
+            return endpoints_test_event(req, ctx, id)?
+        }
+        return api_error(404, "not_found", "Not found.")
+    }
+
+    if segs.len() > 0 && segs[0] == "destinations" {
+        if segs.len() == 1 {
+            if method is .Get { return destinations_list()? }
+            if method is .Post { return destinations_create(req, ctx, state)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        let id: str = segs[1].clone()
+        if segs.len() == 2 {
+            if method is .Get { return destinations_get(id)? }
+            if method is .Patch { return destinations_patch(req, ctx, state, id)? }
+            if method is .Delete { return destinations_delete(ctx, id)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        if segs.len() == 3 {
+            let action: str = segs[2].clone()
+            if action == "rotate-secret" && method is .Post { return destinations_rotate_secret(req, ctx, state, id)? }
+            if action == "pause" && method is .Post { return destinations_set_paused(ctx, id, true)? }
+            if action == "resume" && method is .Post { return destinations_set_paused(ctx, id, false)? }
+            if action == "test" && method is .Post { return destinations_test(ctx, state, id)? }
+        }
+        return api_error(404, "not_found", "Not found.")
+    }
+
+    if segs.len() > 0 && segs[0] == "routes" {
+        if segs.len() == 1 {
+            if method is .Get { return routes_list(req)? }
+            if method is .Post { return routes_create(req, ctx)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        let id: str = segs[1].clone()
+        if segs.len() == 2 {
+            if method is .Get { return routes_get(id)? }
+            if method is .Patch { return routes_patch(req, ctx, id)? }
+            if method is .Delete { return routes_delete(ctx, id)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        return api_error(404, "not_found", "Not found.")
+    }
+
+    if segs.len() > 0 && segs[0] == "events" {
+        if segs.len() == 1 {
+            if method is .Get { return events_list(req)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        if segs.len() == 2 && segs[1] == "replay" {
+            if method is .Post { return events_replay_bulk(req, ctx)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        let id: str = segs[1].clone()
+        if segs.len() == 2 {
+            if method is .Get { return events_get(req, id)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        if segs.len() == 3 && segs[2] == "body" && method is .Get { return events_body(req, id)? }
+        if segs.len() == 3 && segs[2] == "replay" && method is .Post { return events_replay(req, ctx, id)? }
+        return api_error(404, "not_found", "Not found.")
+    }
+
+    if segs.len() > 0 && segs[0] == "deliveries" {
+        if segs.len() == 1 {
+            if method is .Get { return deliveries_list(req)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        if segs.len() == 2 && segs[1] == "retry" && method is .Post { return deliveries_retry_bulk(req, ctx)? }
+        if segs.len() == 2 && segs[1] == "stop" && method is .Post { return deliveries_stop_bulk(req, ctx)? }
+        let id: str = segs[1].clone()
+        if segs.len() == 2 {
+            if method is .Get { return deliveries_get(req, id)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        if segs.len() == 3 && segs[2] == "retry" && method is .Post { return deliveries_retry(ctx, id)? }
+        if segs.len() == 3 && segs[2] == "stop" && method is .Post { return deliveries_stop(ctx, id)? }
+        return api_error(404, "not_found", "Not found.")
+    }
+
+    if segs.len() == 2 && segs[0] == "dead-letters" {
+        if segs[1] == "retry" && method is .Post { return deliveries_retry_bulk(req, ctx)? }
+        if segs[1] == "delete" && method is .Post { return dead_letters_delete(req, ctx)? }
+        return api_error(404, "not_found", "Not found.")
+    }
+
+    if segs.len() > 0 && segs[0] == "api-keys" {
+        if segs.len() == 1 {
+            if method is .Get { return api_keys_list()? }
+            if method is .Post { return api_keys_create(req, ctx)? }
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        if segs.len() == 3 && segs[2] == "revoke" && method is .Post {
+            return api_keys_revoke(ctx, segs[1].clone())?
+        }
+        return api_error(404, "not_found", "Not found.")
+    }
+
+    api_error(404, "not_found", "Not found.")
+}

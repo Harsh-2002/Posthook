@@ -1,0 +1,563 @@
+namespace posthook
+
+pub const RESPONSE_CAPTURE_LIMIT: u64 = 16_384
+
+pub struct ClaimedDelivery {
+    pub delivery_id: str,
+    pub event_id: str,
+    pub route_id: str,
+    pub destination_id: str,
+    pub attempt_id: str,
+    pub attempt_no: i64,
+    pub manual: bool,
+    pub auto_after: i64,
+    pub max_attempts: i64,
+    pub claim_token: str,
+    pub claim_epoch: i64,
+    pub destination: DestinationRow,
+    pub route: RouteRow,
+    pub event: EventRow,
+    pub endpoint_slug: str,
+    pub body: Vec<u8>,
+}
+
+pub fn retry_delay_ms(auto_attempt: i64, base_ms: i64, max_ms: i64, retry_after_s: Option<u64>, honor_retry_after: bool, jitter_pct: i64) -> i64 {
+    if honor_retry_after && retry_after_s is .Some(secs) {
+        let raw: i64 = secs.to_i64() * 1000
+        if raw < 0 { return 0 }
+        if raw > max_ms { return max_ms }
+        return raw
+    }
+    let exp: i64 = if auto_attempt <= 1 { 0 } else { auto_attempt - 1 }
+    let delay: i64 = base_ms
+    let i: i64 = 0
+    while i < exp && delay < max_ms {
+        delay = delay * 2
+        i += 1
+    }
+    if delay > max_ms { delay = max_ms }
+    if delay < 0 { delay = 0 }
+    let jp: i64 = if jitter_pct < -10 { -10 } else if jitter_pct > 10 { 10 } else { jitter_pct }
+    let delta: i64 = (delay * jp) / 100
+    let out: i64 = delay + delta
+    if out < 0 { 0 } else if out > max_ms { max_ms } else { out }
+}
+
+fn jitter_from_token(token: str) -> i64 {
+    if token.len() == 0 { return 0 }
+    let b: u8 = token.byte(token.len() - 1)
+    let r: i64 = (b % 21).to_i64()
+    r - 10
+}
+
+pub fn recover_expired_leases(now: i64) -> () needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec("UPDATE attempts SET state = 'lease_expired', finished_at_ms = ? WHERE state = 'inflight' AND delivery_id IN (SELECT id FROM deliveries WHERE status = 'attempting' AND lease_expires_at_ms IS NOT NULL AND lease_expires_at_ms <= ?)", [sql.int(now), sql.int(now)])?
+    let _ = sql.exec("UPDATE deliveries SET status = 'retrying', next_attempt_at_ms = ?, claim_token = NULL, lease_expires_at_ms = NULL, last_error = 'lease_expired', updated_at_ms = ? WHERE status = 'attempting' AND lease_expires_at_ms IS NOT NULL AND lease_expires_at_ms <= ?", [sql.int(now), sql.int(now), sql.int(now)])?
+    ()
+}
+
+fn abort_claim(delivery_id: str, token: str, epoch: i64, now: i64, reason: str) -> () needs { sql.Db } fails { sql.Error } {
+    let did: str = delivery_id
+    let tk: str = token
+    let ep: i64 = epoch
+    let _ = sql"UPDATE deliveries SET status = 'dead', dead_reason = ${reason}, dead_at_ms = ${now}, claim_token = NULL, lease_expires_at_ms = NULL, next_attempt_at_ms = NULL, updated_at_ms = ${now} WHERE id = ${did} AND status = 'attempting' AND claim_token = ${tk} AND claim_epoch = ${ep}".exec()?
+    let _ = sql.exec("UPDATE attempts SET state = 'abandoned', error_code = ?, error_message = ?, finished_at_ms = ? WHERE delivery_id = ? AND claim_token = ?", [sql.text(reason.clone()), sql.text(reason), sql.int(now), sql.text(did), sql.text(tk)])?
+    ()
+}
+
+pub fn claim_next_due(now: i64) -> Option<ClaimedDelivery> needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, std.os.Errno } {
+    let settings: Settings = load_settings()?
+    let cand: Option<DeliveryRow> = sql.query_opt<DeliveryRow>(
+        "SELECT d.* FROM deliveries d JOIN destinations dest ON dest.id = d.destination_id WHERE d.status IN ('queued','retrying') AND d.next_attempt_at_ms IS NOT NULL AND d.next_attempt_at_ms <= ? AND dest.deleted_at_ms IS NULL AND dest.paused_at_ms IS NULL ORDER BY d.next_attempt_at_ms ASC, d.id ASC LIMIT 1",
+        [sql.int(now)],
+    )?
+    let .Some(d) = cand else { return .None }
+    let .Some(dest) = destination_by_id(d.destination_id.clone())? else { return .None }
+    let timeout_ms: i64 = dest.timeout_ms ?? settings.request_timeout_ms
+    let token: str = new_id("clm")?
+    let attempt_id: str = new_id("att")?
+    let did: str = d.id.clone()
+    let old_status: str = d.status.clone()
+    let old_epoch: i64 = d.claim_epoch
+    let new_epoch: i64 = old_epoch + 1
+    let attempt_no: i64 = d.attempts_total + 1
+    let manual: bool = d.manual_due
+    let auto_after: i64 = if manual { d.automatic_attempts_used } else { d.automatic_attempts_used + 1 }
+    let lease_until: i64 = now + timeout_ms + 5000
+    let tok2: str = token.clone()
+    let att2: str = attempt_id.clone()
+    let updated: i64 = sql.tx_write(|mut tx: sql.Tx| -> i64 {
+        let n: i64 = tx.exec(sql"UPDATE deliveries SET status = 'attempting', claim_token = ${tok2}, claim_epoch = ${new_epoch}, lease_expires_at_ms = ${lease_until}, next_attempt_at_ms = NULL, attempts_total = ${attempt_no}, automatic_attempts_used = ${auto_after}, manual_due = 0, updated_at_ms = ${now} WHERE id = ${did} AND status = ${old_status} AND claim_epoch = ${old_epoch}")?
+        if n == 1 {
+            let _ = tx.exec(sql"INSERT INTO attempts(id, delivery_id, attempt_no, manual, claim_token, state, started_at_ms, request_headers_json, request_body_sha256, request_body_bytes) VALUES(${att2}, ${did}, ${attempt_no}, ${manual}, ${tok2}, 'inflight', ${now}, '{}', '', 0)")?
+        }
+        n
+    })?
+    if updated != 1 { return .None }
+    let route_opt: Option<RouteRow> = sql.query_opt<RouteRow>("SELECT * FROM routes WHERE id = ?", [sql.text(d.route_id.clone())])?
+    let .Some(route) = route_opt else {
+        abort_claim(d.id.clone(), token, new_epoch, now, "route_deleted")?
+        return .None
+    }
+    if route.deleted_at_ms is .Some(_) {
+        abort_claim(d.id.clone(), token, new_epoch, now, "route_deleted")?
+        return .None
+    }
+    let .Some(event) = event_by_id(d.event_id.clone())? else {
+        abort_claim(d.id.clone(), token, new_epoch, now, "event_missing")?
+        return .None
+    }
+    let body: Vec<u8> = event_body(event.id.clone())?
+    let slug: str = sql.scalar_opt<str>("SELECT slug FROM endpoints WHERE id = ?", [sql.text(event.endpoint_id.clone())])? ?? ""
+    .Some(ClaimedDelivery {
+        delivery_id: d.id,
+        event_id: d.event_id,
+        route_id: d.route_id,
+        destination_id: d.destination_id,
+        attempt_id,
+        attempt_no,
+        manual,
+        auto_after,
+        max_attempts: d.max_attempts,
+        claim_token: token,
+        claim_epoch: new_epoch,
+        destination: dest,
+        route,
+        event,
+        endpoint_slug: slug,
+        body,
+    })
+}
+
+pub struct AttemptResult {
+    pub kind: str,
+    pub http_status: Option<i64>,
+    pub retry_after_s: Option<u64>,
+    pub error_code: Option<str>,
+    pub error_message: Option<str>,
+    pub response_headers_json: Option<str>,
+    pub response_body_prefix: Option<Vec<u8>>,
+    pub response_body_bytes: Option<i64>,
+    pub response_truncated: bool,
+    pub request_headers_json: str,
+    pub request_body_sha256: str,
+    pub request_body_bytes: i64,
+    pub duration_ms: i64,
+}
+
+fn reserved_outbound_header(name: str) -> bool {
+    let n: str = std.text.lower(name)
+    n == "host" || n == "content-length" || n == "transfer-encoding" || n == "connection"
+        || n == "x-posthook-signature" || n == "x-posthook-timestamp"
+        || n == "x-posthook-event" || n == "x-posthook-delivery" || n == "x-posthook-attempt"
+}
+
+fn sensitive_header(name: str) -> bool {
+    let n: str = std.text.lower(name)
+    n == "authorization" || n == "proxy-authorization" || n == "cookie"
+        || n.contains("token") || n.contains("secret") || n.contains("api-key") || n.contains("apikey")
+}
+
+fn clone_headers(headers: Vec<HeaderPair>) -> Vec<HeaderPair> {
+    let out: Vec<HeaderPair> = []
+    for h in headers {
+        out.push(HeaderPair { name: h.name.clone(), value: h.value.clone() })
+    }
+    out
+}
+
+fn redacted_headers_json(headers: Vec<HeaderPair>) -> str {
+    let red: Vec<HeaderPair> = []
+    for h in headers {
+        let v: str = if sensitive_header(h.name.clone()) { "[redacted]" } else { h.value.clone() }
+        red.push(HeaderPair { name: h.name.clone(), value: v })
+    }
+    headers_to_json_text(red)
+}
+
+fn resp_headers_json(headers: http.ClientHeaders) -> str needs { std.Log } {
+    let out: str = std.text.with_capacity(64)
+    out.push("[")
+    let entries = headers.entries()
+    let first: bool = true
+    for e in entries {
+        if !first { out.push(",") }
+        first = false
+        let vbytes: Vec<u8> = e.value.clone()
+        let vtext: str = if value_is_utf8(vbytes.view_of()) {
+            std.bytes.to_str(vbytes.view_of()) catch { std.Malformed { .. } => { note_handled_error("header utf8"); "" } }
+        } else {
+            std.enc.base64_str(vbytes.view_of(), .Standard)
+        }
+        out.push("[")
+        out.push(json_escape(e.name.clone()))
+        out.push(",")
+        out.push(json_escape(vtext))
+        out.push("]")
+    }
+    out.push("]")
+    out
+}
+
+fn combined_headers(
+    event: EventRow,
+    dest: DestinationRow,
+    settings: Settings,
+    signed: bool,
+    ts_header_val: str,
+    sig_header_val: str,
+    content_type: str,
+    key: [u8],
+) -> Vec<HeaderPair> {
+    let hs: Vec<HeaderPair> = []
+    let extras: Vec<HeaderPair> = open_destination_headers(dest, key)
+    for h in extras {
+        if !reserved_outbound_header(h.name.clone()) {
+            hs.push(HeaderPair { name: h.name.clone(), value: h.value.clone() })
+        }
+    }
+    hs.push(HeaderPair { name: "Content-Type", value: content_type.clone() })
+    hs.push(HeaderPair { name: "User-Agent", value: "Posthook/${VERSION} (+${settings.base_url})".clone() })
+    hs.push(HeaderPair { name: "X-Posthook-Event", value: event.id.clone() })
+    let _ = dest
+    if signed {
+        hs.push(HeaderPair { name: settings.timestamp_header.clone(), value: ts_header_val.clone() })
+        hs.push(HeaderPair { name: settings.signature_header.clone(), value: sig_header_val.clone() })
+    }
+    hs
+}
+
+fn transport_attempt_result(err: http.ClientError, started_ns: i64, redacted: str, body_sha: str, body_len: i64) -> AttemptResult needs { std.sys.Clock } {
+    let dur: i64 = (std.time.wall_ns() - started_ns) / 1_000_000
+    let kind: str = if err.is_retryable() { "retryable" } else { "permanent" }
+    let desc: str = err.describe()
+    AttemptResult {
+        kind,
+        http_status: .None,
+        retry_after_s: .None,
+        error_code: .Some("transport_error"),
+        error_message: .Some(desc),
+        response_headers_json: .None,
+        response_body_prefix: .None,
+        response_body_bytes: .None,
+        response_truncated: false,
+        request_headers_json: redacted.clone(),
+        request_body_sha256: body_sha.clone(),
+        request_body_bytes: body_len,
+        duration_ms: dur,
+    }
+}
+
+fn transport_test_result(err: http.ClientError, started_ns: i64) -> TestResult needs { std.sys.Clock } {
+    let dur: i64 = (std.time.wall_ns() - started_ns) / 1_000_000
+    TestResult { ok: false, status: .None, duration_ms: .Some(dur), error: .Some(err.describe()) }
+}
+
+fn is_retryable_http_status(status: i64) -> bool {
+    status == 408 || status == 425 || status == 429 || (status >= 500 && status <= 599)
+}
+
+pub fn execute_attempt(claimed: ClaimedDelivery, master_key: [u8], settings: Settings) -> AttemptResult needs { http.Client, std.sys.Clock, std.Log } {
+    let transform: str = claimed.route.transform.clone()
+    let body_vec: Vec<u8> = if transform == "envelope" {
+        let env: str = build_envelope(claimed.event, claimed.endpoint_slug.clone(), claimed.body.clone())
+        std.bytes.of_str(env)
+    } else {
+        claimed.body.clone()
+    }
+    let content_type: str = if transform == "envelope" {
+        "application/json"
+    } else if claimed.event.content_type.len() > 0 {
+        claimed.event.content_type.clone()
+    } else {
+        "application/octet-stream"
+    }
+    let now_s_val: i64 = now_s()
+    let secret_opt: Option<Vec<u8>> = open_destination_secret(claimed.destination, master_key)
+    let signed: bool = secret_opt is .Some(_)
+    let ts_header_val: str = ""
+    let sig_header_val: str = ""
+    if secret_opt is .Some(sec) {
+        let (tsv, sigv) = sign_outbound(sec.view_of(), now_s_val, body_vec.view_of())
+        ts_header_val = tsv
+        sig_header_val = sigv
+    }
+    let headers: Vec<HeaderPair> = combined_headers(claimed.event, claimed.destination, settings, signed, ts_header_val.clone(), sig_header_val.clone(), content_type.clone(), master_key)
+    headers.push(HeaderPair { name: "X-Posthook-Delivery", value: claimed.delivery_id.clone() })
+    headers.push(HeaderPair { name: "X-Posthook-Attempt", value: "${claimed.attempt_no}".clone() })
+    let redacted: str = redacted_headers_json(clone_headers(headers))
+    let body_sha: str = sha256_hex(body_vec.view_of())
+    let body_len: i64 = body_vec.len().to_i64()
+    let tmo_ms: i64 = claimed.destination.timeout_ms ?? settings.request_timeout_ms
+    let tmo_u: u64 = if tmo_ms < 1000 { 1000 } else { tmo_ms.to_u64() }
+    let conn_u: u64 = if tmo_u < 2000 { tmo_u } else { 2000 }
+    let timeout: http.ClientTimeout = http.ClientTimeout { connect_ms: conn_u, headers_ms: tmo_u, total_ms: tmo_u, idle_ms: tmo_u }
+    let url: str = claimed.destination.url.clone()
+    let method: str = claimed.destination.method.clone()
+    let req0: http.ClientRequest = if method == "PUT" {
+        http.ClientRequest.put(url)
+    } else if method == "PATCH" {
+        http.ClientRequest.patch(url)
+    } else {
+        http.ClientRequest.post(url)
+    }
+    let req1: http.ClientRequest = req0.with_bytes_body(body_vec)
+    let req2: http.ClientRequest = req1.with_timeout(timeout).with_max_response_bytes(262_144)
+    let req: http.ClientRequest = req2
+    let hi: u64 = 0
+    while hi < headers.len() {
+        let hn: str = headers[hi].name.clone()
+        let hv: str = headers[hi].value.clone()
+        let next_req: http.ClientRequest = req.with_header(hn, hv) catch {
+            http.InvalidHeader.EmptyName | http.InvalidHeader.BadNameByte { .. } | http.InvalidHeader.BadValueByte { .. } | http.InvalidHeader.EmptyBearerToken => return AttemptResult {
+                kind: "permanent",
+                http_status: .None,
+                retry_after_s: .None,
+                error_code: .Some("invalid_header"),
+                error_message: .Some("A destination header is not valid."),
+                response_headers_json: .None,
+                response_body_prefix: .None,
+                response_body_bytes: .None,
+                response_truncated: false,
+                request_headers_json: redacted.clone(),
+                request_body_sha256: body_sha.clone(),
+                request_body_bytes: body_len,
+                duration_ms: 0,
+            }
+        }
+        req = next_req
+        hi += 1
+    }
+    let started_ns: i64 = std.time.wall_ns()
+    let resp: http.ClientResponse = http.Client.execute(req) catch {
+        http.ClientError.Request { method, url, kind } => return transport_attempt_result(http.ClientError.Request { method, url, kind }, started_ns, redacted.clone(), body_sha.clone(), body_len),
+        http.ClientError.Response { method, url, status, headers, body, kind } => return transport_attempt_result(http.ClientError.Response { method, url, status, headers, body, kind }, started_ns, redacted.clone(), body_sha.clone(), body_len),
+    }
+    let duration: i64 = (std.time.wall_ns() - started_ns) / 1_000_000
+    let status: i64 = resp.status.to_i64()
+    let retry_after: Option<u64> = resp.retry_after_secs()
+    let rh_json: str = resp_headers_json(resp.headers)
+    let rb: Vec<u8> = resp.body
+    let total_bytes: i64 = rb.len().to_i64()
+    let truncated: bool = rb.len() > RESPONSE_CAPTURE_LIMIT
+    let prefix: Vec<u8> = if truncated {
+        rb[0..RESPONSE_CAPTURE_LIMIT].to_vec()
+    } else {
+        rb
+    }
+    let kind: str = if status >= 200 && status <= 299 {
+        "delivered"
+    } else if is_retryable_http_status(status) {
+        "retryable"
+    } else {
+        "permanent"
+    }
+    let err_msg: Option<str> = if kind == "delivered" { .None } else { .Some("HTTP ${status}".clone()) }
+    let err_code: Option<str> = if kind == "delivered" { .None } else { .Some("http_${status}".clone()) }
+    AttemptResult {
+        kind,
+        http_status: .Some(status),
+        retry_after_s: retry_after,
+        error_code: err_code,
+        error_message: err_msg,
+        response_headers_json: .Some(rh_json),
+        response_body_prefix: .Some(prefix),
+        response_body_bytes: .Some(total_bytes),
+        response_truncated: truncated,
+        request_headers_json: redacted.clone(),
+        request_body_sha256: body_sha.clone(),
+        request_body_bytes: body_len,
+        duration_ms: duration,
+    }
+}
+
+pub fn process_claimed(claimed: ClaimedDelivery, master_key: [u8], settings: Settings) -> () needs { sql.Db, http.Client, std.sys.Clock, http.SseHub, std.Log } fails { sql.Error } {
+    let delivery_id: str = claimed.delivery_id.clone()
+    let event_id: str = claimed.event_id.clone()
+    let endpoint_id: str = claimed.event.endpoint_id.clone()
+    let attempt_id: str = claimed.attempt_id.clone()
+    let claim_token: str = claimed.claim_token.clone()
+    let claim_epoch: i64 = claimed.claim_epoch
+    let auto_after: i64 = claimed.auto_after
+    let max_attempts: i64 = claimed.max_attempts
+    let res: AttemptResult = execute_attempt(claimed, master_key, settings.clone())
+    let now: i64 = now_ms()
+    let new_status: str = "dead"
+    let attempt_state: str = "permanent_failure"
+    let next_attempt: Option<i64> = .None
+    let dead_reason: Option<str> = .None
+    let dead_at: Option<i64> = .None
+    let delivered_at: Option<i64> = .None
+    if res.kind == "delivered" {
+        new_status = "delivered"
+        attempt_state = "delivered"
+        delivered_at = .Some(now)
+    } else if res.kind == "retryable" {
+        attempt_state = "retryable_failure"
+        if auto_after >= max_attempts {
+            new_status = "dead"
+            dead_reason = .Some("retries_exhausted")
+            dead_at = .Some(now)
+        } else {
+            new_status = "retrying"
+            let jit: i64 = jitter_from_token(claim_token.clone())
+            let delay: i64 = retry_delay_ms(auto_after, settings.base_delay_ms, settings.max_delay_ms, res.retry_after_s, settings.honor_retry_after, jit)
+            next_attempt = .Some(now + delay)
+        }
+    } else {
+        new_status = "dead"
+        attempt_state = "permanent_failure"
+        dead_reason = .Some("permanent_failure")
+        dead_at = .Some(now)
+    }
+    let last_error: Option<str> = if res.kind == "delivered" {
+        .None
+    } else if res.error_message is .Some(m) {
+        .Some(m.clone())
+    } else if res.http_status is .Some(s) {
+        .Some("HTTP $s".clone())
+    } else {
+        .Some("delivery_failed")
+    }
+    let next_val: sql.Val = opt_int(next_attempt)
+    let dead_reason_val: sql.Val = opt_text(dead_reason)
+    let dead_at_val: sql.Val = opt_int(dead_at)
+    let delivered_val: sql.Val = opt_int(delivered_at)
+    let last_http_val: sql.Val = opt_int(res.http_status)
+    let last_err_val: sql.Val = opt_text(last_error)
+    let did: str = delivery_id
+    let tok: str = claim_token.clone()
+    let epoch: i64 = claim_epoch
+    let status_s: str = new_status.clone()
+    let changed: i64 = sql.tx_write(|mut tx: sql.Tx| -> i64 {
+        let n: i64 = tx.exec(sql"UPDATE deliveries SET status = ${status_s}, next_attempt_at_ms = ${next_val}, claim_token = NULL, lease_expires_at_ms = NULL, last_http_status = ${last_http_val}, last_error = ${last_err_val}, dead_reason = ${dead_reason_val}, dead_at_ms = ${dead_at_val}, delivered_at_ms = ${delivered_val}, updated_at_ms = ${now} WHERE id = ${did} AND status = 'attempting' AND claim_token = ${tok} AND claim_epoch = ${epoch}")?
+        if n == 1 {
+            let state_s: str = attempt_state.clone()
+            let dur_val: sql.Val = opt_int(.Some(res.duration_ms))
+            let req_headers: str = res.request_headers_json.clone()
+            let req_sha: str = res.request_body_sha256.clone()
+            let req_bytes: i64 = res.request_body_bytes
+            let error_code_val: sql.Val = opt_text(res.error_code.clone())
+            let error_msg_val: sql.Val = opt_text(res.error_message.clone())
+            let resp_headers_val: sql.Val = opt_text(res.response_headers_json.clone())
+            let resp_prefix_val: sql.Val = opt_bytes(res.response_body_prefix.clone())
+            let resp_bytes_val: sql.Val = opt_int(res.response_body_bytes)
+            let trunc: bool = res.response_truncated
+            let aid: str = attempt_id.clone()
+            let _ = tx.exec(sql"UPDATE attempts SET state = ${state_s}, finished_at_ms = ${now}, duration_ms = ${dur_val}, request_headers_json = ${req_headers}, request_body_sha256 = ${req_sha}, request_body_bytes = ${req_bytes}, http_status = ${last_http_val}, error_code = ${error_code_val}, error_message = ${error_msg_val}, response_headers_json = ${resp_headers_val}, response_body_prefix = ${resp_prefix_val}, response_body_bytes = ${resp_bytes_val}, response_truncated = ${trunc} WHERE id = ${aid}")?
+        }
+        n
+    })?
+    if changed == 1 {
+        publish_delivery_updated(delivery_id, event_id, endpoint_id, new_status)
+    }
+}
+
+pub fn run_delivery_worker(move stop: std.sync.Shared<std.sync.Atomic<u64>>, move keyring: std.sync.Shared<std.sync.Mutex<Vec<u8>>>) needs { sql.Db, std.tasks.Tasks, http.Client, std.sys.Clock, std.sys.Random, http.SseHub, std.Log } {
+    defer std.sync.Shared.release_atomic(move stop)
+    defer std.sync.Shared.release_mutex(move keyring)
+    loop {
+        let stopped: u64 = std.sync.Shared.with(stop, { a => a.load(.Acquire) })
+        if stopped != 0 { break }
+        let now: i64 = now_ms()
+        let claimed_opt: Option<ClaimedDelivery> = claim_next_due(now) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal | std.os.Errno { .. } => .None }
+        if claimed_opt is .Some(c) {
+            let settings: Settings = load_settings_or_default()
+            let key_copy: Vec<u8> = std.sync.Shared.with_mutex(keyring, { mut k => k.clone() })
+            process_claimed(c, key_copy.view_of(), settings) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => note_handled_error("process delivery") }
+        } else {
+            recover_expired_leases(now) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => note_handled_error("lease recovery") }
+            std.tasks.sleep(std.time.millis(100)) catch { std.tasks.Cancelled { .. } => note_handled_error("sleep interrupted") }
+        }
+    }
+}
+
+pub fn test_destination_row(dest: DestinationRow, master_key: [u8]) -> TestResult needs { sql.Db, std.sys.Clock, http.Client } {
+    let settings: Settings = load_settings_or_default()
+    let now: i64 = now_ms()
+    let did: str = dest.id.clone()
+    let body_text: str = "{\"test\":true,\"destination_id\":\"$did\",\"sent_at_ms\":$now}"
+    let body_vec: Vec<u8> = std.bytes.of_str(body_text)
+    let now_s_val: i64 = now / 1000
+    let secret_opt: Option<Vec<u8>> = open_destination_secret(dest, master_key)
+    let signed: bool = secret_opt is .Some(_)
+    let ts_val: str = ""
+    let sig_val: str = ""
+    if secret_opt is .Some(sec) {
+        let (t, s) = sign_outbound(sec.view_of(), now_s_val, body_vec.view_of())
+        ts_val = t
+        sig_val = s
+    }
+    let hs: Vec<HeaderPair> = []
+    let extras: Vec<HeaderPair> = open_destination_headers(dest, master_key)
+    for h in extras {
+        if !reserved_outbound_header(h.name.clone()) {
+            hs.push(HeaderPair { name: h.name.clone(), value: h.value.clone() })
+        }
+    }
+    hs.push(HeaderPair { name: "Content-Type", value: "application/json" })
+    hs.push(HeaderPair { name: "User-Agent", value: "Posthook/${VERSION} (+${settings.base_url})".clone() })
+    hs.push(HeaderPair { name: "X-Posthook-Test", value: "1" })
+    if signed {
+        hs.push(HeaderPair { name: settings.timestamp_header.clone(), value: ts_val })
+        hs.push(HeaderPair { name: settings.signature_header.clone(), value: sig_val })
+    }
+    let url: str = dest.url.clone()
+    let method: str = dest.method.clone()
+    let req0: http.ClientRequest = if method == "PUT" {
+        http.ClientRequest.put(url)
+    } else if method == "PATCH" {
+        http.ClientRequest.patch(url)
+    } else {
+        http.ClientRequest.post(url)
+    }
+    let tmo_ms: i64 = dest.timeout_ms ?? settings.request_timeout_ms
+    let tmo_u: u64 = if tmo_ms < 1000 { 1000 } else { tmo_ms.to_u64() }
+    let conn_u: u64 = if tmo_u < 2000 { tmo_u } else { 2000 }
+    let timeout: http.ClientTimeout = http.ClientTimeout { connect_ms: conn_u, headers_ms: tmo_u, total_ms: tmo_u, idle_ms: tmo_u }
+    let req1: http.ClientRequest = req0.with_bytes_body(body_vec).with_timeout(timeout).with_max_response_bytes(16_384)
+    let req: http.ClientRequest = req1
+    let hi: u64 = 0
+    while hi < hs.len() {
+        let hn: str = hs[hi].name.clone()
+        let hv: str = hs[hi].value.clone()
+        let next_req: http.ClientRequest = req.with_header(hn, hv) catch {
+            http.InvalidHeader.EmptyName | http.InvalidHeader.BadNameByte { .. } | http.InvalidHeader.BadValueByte { .. } | http.InvalidHeader.EmptyBearerToken => return TestResult { ok: false, status: .None, duration_ms: .None, error: .Some("A destination header is not valid.") }
+        }
+        req = next_req
+        hi += 1
+    }
+    let started_ns: i64 = std.time.wall_ns()
+    let resp: http.ClientResponse = http.Client.execute(req) catch {
+        http.ClientError.Request { method, url, kind } => return transport_test_result(http.ClientError.Request { method, url, kind }, started_ns),
+        http.ClientError.Response { method, url, status, headers, body, kind } => return transport_test_result(http.ClientError.Response { method, url, status, headers, body, kind }, started_ns),
+    }
+    let dur: i64 = (std.time.wall_ns() - started_ns) / 1_000_000
+    TestResult { ok: resp.status >= 200 && resp.status <= 299, status: .Some(resp.status.to_i64()), duration_ms: .Some(dur), error: .None }
+}
+
+pub fn purge_expired(now: i64) -> () needs { sql.Db } fails { sql.Error } {
+    let settings: Settings = load_settings()?
+    let dead_cutoff: i64 = now - settings.dead_letter_retention_days * 86_400_000
+    let _ = sql.exec("DELETE FROM attempts WHERE delivery_id IN (SELECT d.id FROM deliveries d JOIN events e ON e.id = d.event_id WHERE e.expires_at_ms <= ?)", [sql.int(now)])?
+    let _ = sql.exec("DELETE FROM attempts WHERE delivery_id IN (SELECT id FROM deliveries WHERE status = 'dead' AND dead_at_ms IS NOT NULL AND dead_at_ms <= ?)", [sql.int(dead_cutoff)])?
+    let _ = sql.exec("DELETE FROM deliveries WHERE event_id IN (SELECT id FROM events WHERE expires_at_ms <= ?)", [sql.int(now)])?
+    let _ = sql.exec("DELETE FROM deliveries WHERE status = 'dead' AND dead_at_ms IS NOT NULL AND dead_at_ms <= ?", [sql.int(dead_cutoff)])?
+    let _ = sql.exec("DELETE FROM event_bodies WHERE event_id IN (SELECT id FROM events WHERE expires_at_ms <= ?)", [sql.int(now)])?
+    let _ = sql.exec("DELETE FROM events WHERE expires_at_ms <= ?", [sql.int(now)])?
+    ()
+}
+
+pub fn run_maintenance(move stop: std.sync.Shared<std.sync.Atomic<u64>>) needs { sql.Db, std.tasks.Tasks, std.sys.Clock, std.Log } {
+    defer std.sync.Shared.release_atomic(move stop)
+    loop {
+        let ticks: u64 = 0
+        while ticks < 60 {
+            let stopped: u64 = std.sync.Shared.with(stop, { a => a.load(.Acquire) })
+            if stopped != 0 { return }
+            std.tasks.sleep(std.time.millis(1000)) catch { std.tasks.Cancelled { .. } => note_handled_error("sleep interrupted") }
+            ticks += 1
+        }
+        purge_expired(now_ms()) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => note_handled_error("retention purge") }
+    }
+}

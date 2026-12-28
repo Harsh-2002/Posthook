@@ -1,0 +1,6 @@
+namespace posthook
+
+/// Best-effort diagnostic for a handled failure that intentionally falls back or ignores it.
+pub fn note_handled_error(context: str) needs { std.Log } {
+    std.Log.warn("posthook: handled error (${context})")
+}

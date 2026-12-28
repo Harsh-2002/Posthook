@@ -1,0 +1,181 @@
+namespace posthook
+
+@derive(std.Json, Eq, Show)
+pub struct Condition {
+    pub field: str = "",
+    pub name: str = "",
+    pub op: str = "",
+    pub value: str = "",
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Filter {
+    @std.Json(rename: "match") pub match_mode: str = "all",
+    pub conditions: Vec<Condition> = [],
+}
+
+pub struct EventMat {
+    pub method: str,
+    pub path: str,
+    pub query: str,
+    pub headers: Vec<HeaderPair>,
+    pub body: Vec<u8>,
+}
+
+pub fn valid_filter_op(op: str) -> bool {
+    op == "equals" || op == "does_not_equal" || op == "contains" || op == "starts_with"
+        || op == "exists" || op == "does_not_exist"
+}
+
+pub fn validate_filter(filter: Filter) -> Option<str> {
+    if filter.match_mode != "all" && filter.match_mode != "any" {
+        return .Some("Filter match must be all or any.")
+    }
+    for c in filter.conditions {
+        if c.field != "method" && c.field != "path" && c.field != "header" && c.field != "query" && c.field != "body" {
+            return .Some("Unsupported filter field.")
+        }
+        if c.field != "method" && c.field != "path" && c.name.len() == 0 {
+            return .Some("This filter field needs a name.")
+        }
+        if !valid_filter_op(c.op) {
+            return .Some("Unsupported filter operator.")
+        }
+        if c.op != "exists" && c.op != "does_not_exist" && c.value.len() == 0 && c.field != "method" && c.field != "path" {
+            return .Some("This filter operator needs a value.")
+        }
+    }
+    .None
+}
+
+fn header_value(headers: Vec<HeaderPair>, name: str) -> Option<str> {
+    for h in headers {
+        if std.text.eq_ignore_ascii_case(h.name, name) {
+            return .Some(h.value.clone())
+        }
+    }
+    .None
+}
+
+fn json_field_text(body: [u8], dotted: str) -> Option<str> {
+    let cur: std.json.Value = std.json.Value.parse_bytes(body) catch { std.json.Bad { .. } => return .None }
+    let keys: Vec<str> = dotted.split(".")
+    for key in keys {
+        if key.len() == 0 { return .None }
+        let next: std.json.Value = cur.get(key) catch { std.NotFound {} => return .None }
+        cur = next
+    }
+    if cur.as_str() is .Some(s) {
+        return .Some(s.clone())
+    }
+    .Some(std.json.Value.encode(cur))
+}
+
+fn field_value(cond: Condition, mat: EventMat) -> Option<str> {
+    if cond.field == "method" { return .Some(mat.method.clone()) }
+    if cond.field == "path" { return .Some(mat.path.clone()) }
+    if cond.field == "header" { return header_value(mat.headers.clone(), cond.name) }
+    if cond.field == "query" {
+        if mat.query.len() == 0 { return .None }
+        let v: str = std.url.query_param(mat.query, cond.name) catch {
+            std.NotFound {} => return .None,
+            std.Malformed { .. } => return .None,
+        }
+        return .Some(v.clone())
+    }
+    if cond.field == "body" { return json_field_text(mat.body.view_of(), cond.name) }
+    .None
+}
+
+pub fn condition_matches(cond: Condition, mat: EventMat) -> bool {
+    let found: Option<str> = field_value(cond, mat)
+    if cond.op == "exists" { return found.is_some() }
+    if cond.op == "does_not_exist" { return found.is_none() }
+    let .Some(actual) = found else { return false }
+    if cond.op == "equals" { return actual == cond.value }
+    if cond.op == "does_not_equal" { return actual != cond.value }
+    if cond.op == "contains" { return actual.contains(cond.value) }
+    if cond.op == "starts_with" { return actual.starts_with(cond.value) }
+    false
+}
+
+pub fn filter_matches(filter_json: Option<str>, mat: EventMat) -> bool {
+    let .Some(raw) = filter_json else { return true }
+    if raw.trim().len() == 0 { return true }
+    let filter: Filter = std.json.decode<Filter>(raw) catch { std.json.Bad { .. } => return false }
+    if filter.conditions.len() == 0 { return true }
+    if filter.match_mode == "any" {
+        for c in filter.conditions {
+            if condition_matches(c, mat) { return true }
+        }
+        false
+    } else {
+        for c in filter.conditions {
+            if !condition_matches(c, mat) { return false }
+        }
+        true
+    }
+}
+
+pub fn filter_to_json(filter: Filter) -> str {
+    std.json.encode<Filter>(filter)
+}
+
+pub fn headers_from_json(headers_json: str) -> Vec<HeaderPair> {
+    let out: Vec<HeaderPair> = []
+    let pairs: Vec<Vec<str>> = std.json.decode<Vec<Vec<str>>>(headers_json) catch { std.json.Bad { .. } => return out }
+    for pair in pairs {
+        if pair.len() == 2 {
+            out.push(HeaderPair { name: pair[0].clone(), value: pair[1].clone() })
+        }
+    }
+    out
+}
+
+@derive(std.Json)
+pub struct EnvelopeEndpoint {
+    pub id: str,
+    pub slug: str,
+}
+
+@derive(std.Json)
+pub struct EnvelopeSignature {
+    pub state: str,
+    pub preset: str,
+}
+
+@derive(std.Json)
+pub struct Envelope {
+    pub id: str,
+    pub endpoint: EnvelopeEndpoint,
+    pub received_at_ms: i64,
+    pub method: str,
+    pub path: str,
+    pub query: str,
+    pub signature: EnvelopeSignature,
+    pub body_encoding: str,
+    pub body_text: str,
+    pub body_base64: str,
+}
+
+pub fn build_envelope(event: EventRow, endpoint_slug: str, body: Vec<u8>) -> str needs { std.Log } {
+    let utf8: bool = value_is_utf8(body.view_of())
+    let encoding: str = if utf8 { "utf8" } else { "base64" }
+    let body_text: str = if utf8 {
+        std.bytes.to_str(body.view_of()) catch { std.Malformed { .. } => { note_handled_error("invalid utf8"); "" } }
+    } else { "" }
+    let body_b64: str = if utf8 { "" } else { std.enc.base64_str(body.view_of(), .Standard) }
+    let env: Envelope = Envelope {
+        id: event.id.clone(),
+        endpoint: EnvelopeEndpoint { id: event.endpoint_id.clone(), slug: endpoint_slug.clone() },
+        received_at_ms: event.received_at_ms,
+        method: event.method.clone(),
+        path: event.path.clone(),
+        query: event.query.clone(),
+        signature: EnvelopeSignature { state: event.signature_state.clone(), preset: event.signature_preset.clone() },
+        body_encoding: encoding,
+        body_text,
+        body_base64: body_b64,
+    }
+    std.json.encode<Envelope>(env)
+}

@@ -1,0 +1,390 @@
+namespace posthook
+
+// ---------- Random, IDs, tokens, hashing ----------
+
+pub fn random_bytes(n: u64) -> Vec<u8> needs { std.sys.Random } fails { std.os.Errno } {
+    std.sys.Random.bytes(n)?
+}
+
+pub fn random_b64(n: u64) -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let b: Vec<u8> = std.sys.Random.bytes(n)?
+    std.enc.base64_str(b.view_of(), .UrlNoPad)
+}
+
+pub fn new_id(prefix: str) -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let tok: str = random_b64(16)?
+    "${prefix}_$tok"
+}
+
+pub fn sha256_hex(data: [u8]) -> str {
+    std.enc.hex_str(std.crypto.sha256(data))
+}
+
+pub fn sha256_hex_str(s: str) -> str {
+    let b: [u8] = s
+    sha256_hex(b)
+}
+
+pub fn hex_to_32(hex: str) -> Option<[u8; 32]> {
+    if hex.len() != 64 { return .None }
+    let out: [u8; 32] = [0u8; 32]
+    let n: u64 = std.enc.hex_decode(hex, mut out) catch { std.Malformed { .. } => return .None }
+    if n != 32 { return .None }
+    .Some(out)
+}
+
+pub fn hex_to_bytes(hex: str) -> Option<Vec<u8>> {
+    let out: Vec<u8> = std.enc.hex_decode_vec(hex) catch { std.Malformed { .. } => return .None }
+    .Some(out)
+}
+
+pub fn ct_eq_str(a: str, b: str) -> bool {
+    let ah: [u8; 32] = std.crypto.sha256(a)
+    let bh: [u8; 32] = std.crypto.sha256(b)
+    std.crypto.ct_eq_fixed(ah, bh)
+}
+
+pub fn generated_secret(prefix: str) -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let raw: str = random_b64(24)?
+    "${prefix}_$raw"
+}
+
+pub fn hint_of(secret: str) -> str {
+    if secret.len() <= 4 { return "••••" }
+    "••••${secret[secret.len() - 4..secret.len()]}".clone()
+}
+
+// ---------- Master key and secret sealing ----------
+
+pub struct MasterKey {
+    pub bytes: Vec<u8>,
+}
+
+pub fn load_master_key(db_path: str) -> MasterKey needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+    if std.sys.Env.var("POSTHOOK_MASTER_KEY") is .Some(encoded) {
+        let raw: Vec<u8> = std.enc.base64_decode_vec(std.bytes.of_str(encoded).view_of(), .UrlNoPad) catch {
+            std.Malformed { .. } => std.enc.base64_decode_vec(std.bytes.of_str(encoded).view_of(), .Standard)?
+        }
+        if raw.len() != 32 { fail std.Malformed { at: 0 } }
+        return MasterKey { bytes: raw }
+    }
+    let path: str = "${db_path}.master.key"
+    if std.sys.Fs.exists(path)? {
+        let raw: Vec<u8> = std.sys.Fs.read(path)?
+        if raw.len() != 32 { fail std.Malformed { at: 0 } }
+        return MasterKey { bytes: raw }
+    }
+    let raw: Vec<u8> = std.sys.Random.bytes(32)?
+    std.sys.Fs.write_durable(path, raw.view_of(), .Stable)?
+    std.sys.Stdio.eprintln("posthook: generated master key at $path (back it up separately from the database)")
+    MasterKey { bytes: raw }
+}
+
+pub fn seal_bytes(key: [u8], aad: str, plain: [u8]) -> Vec<u8> needs { std.sys.Random } fails { std.os.Errno, std.crypto.AeadError } {
+    let nonce: Vec<u8> = std.sys.Random.bytes(12)?
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(12 + plain.len + 16)
+    out.push_bytes(nonce.view_of())
+    std.crypto.aes_gcm_seal(key, nonce.view_of(), aad, plain, mut out)?
+    std.bytes.Bytes.into_vec(move out)
+}
+
+pub fn open_bytes(key: [u8], aad: str, sealed: [u8]) -> Vec<u8> fails { std.crypto.AeadError } {
+    if sealed.len < 28 { fail .BadTag }
+    let nonce: [u8] = sealed[0..12]
+    let ct: [u8] = sealed[12..sealed.len]
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(ct.len)
+    std.crypto.aes_gcm_open(key, nonce, aad, ct, mut out)?
+    std.bytes.Bytes.into_vec(move out)
+}
+
+pub fn seal_str(key: [u8], aad: str, plain: str) -> Vec<u8> needs { std.sys.Random } fails { std.os.Errno, std.crypto.AeadError } {
+    let b: [u8] = plain
+    seal_bytes(key, aad, b)?
+}
+
+pub fn open_str(key: [u8], aad: str, sealed: [u8]) -> str fails { std.crypto.AeadError, std.Malformed } {
+    let plain: Vec<u8> = open_bytes(key, aad, sealed)?
+    std.bytes.to_str(plain.view_of())?
+}
+
+// ---------- Password hashing (argon2id) ----------
+
+const ARGON_MEM_KIB: u32 = 19_456
+const ARGON_ITERATIONS: u32 = 2
+const ARGON_PARALLELISM: u32 = 1
+
+pub fn hash_password(password: str) -> str needs { std.sys.Random } fails { std.os.Errno, std.crypto.Argon2Error } {
+    let salt: Vec<u8> = std.sys.Random.bytes(16)?
+    let pb: [u8] = password
+    let hash: Vec<u8> = std.crypto.argon2id(pb, salt.view_of(), ARGON_MEM_KIB, ARGON_ITERATIONS, ARGON_PARALLELISM, 32)?
+    "a2id$$${ARGON_MEM_KIB}$$${ARGON_ITERATIONS}$$${ARGON_PARALLELISM}$$${std.enc.hex_str(salt.view_of())}$$${std.enc.hex_str(hash.view_of())}"
+}
+
+pub fn hash_password_best(password: str) -> Option<str> needs { std.sys.Random } {
+    try {
+        .Some(hash_password(password)?)
+    } catch {
+        std.os.Errno { .. } | std.crypto.Argon2Error.InvalidParallelism | std.crypto.Argon2Error.InvalidIterations | std.crypto.Argon2Error.MemoryTooSmall | std.crypto.Argon2Error.PasswordTooLong | std.crypto.Argon2Error.SaltTooShort | std.crypto.Argon2Error.SaltTooLong | std.crypto.Argon2Error.SecretTooLong | std.crypto.Argon2Error.AssociatedDataTooLong | std.crypto.Argon2Error.TagTooShort | std.crypto.Argon2Error.TagTooLong => .None,
+    }
+}
+
+pub fn verify_password(password: str, stored: str) -> bool {
+    let parts: Vec<str> = stored.split("$")
+    if parts.len() != 6 { return false }
+    if parts[0] != "a2id" { return false }
+    let mem: u32 = (std.num.parse_u64(parts[1]) ?? 0).to_u32()
+    let iters: u32 = (std.num.parse_u64(parts[2]) ?? 0).to_u32()
+    let par: u32 = (std.num.parse_u64(parts[3]) ?? 0).to_u32()
+    if mem == 0 || iters == 0 || par == 0 { return false }
+    let salt: Vec<u8> = hex_to_bytes(parts[4]) ?? return false
+    let expected: Vec<u8> = hex_to_bytes(parts[5]) ?? return false
+    if expected.len() != 32 { return false }
+    let pb: [u8] = password
+    let actual: Vec<u8> = std.crypto.argon2id(pb, salt.view_of(), mem, iters, par, 32) catch { std.crypto.Argon2Error.InvalidParallelism | std.crypto.Argon2Error.InvalidIterations | std.crypto.Argon2Error.MemoryTooSmall | std.crypto.Argon2Error.PasswordTooLong | std.crypto.Argon2Error.SaltTooShort | std.crypto.Argon2Error.SaltTooLong | std.crypto.Argon2Error.SecretTooLong | std.crypto.Argon2Error.AssociatedDataTooLong | std.crypto.Argon2Error.TagTooShort | std.crypto.Argon2Error.TagTooLong => return false }
+    std.crypto.ct_eq_fixed(actual.view_of(), expected.view_of())
+}
+
+// ---------- API key / session token helpers ----------
+
+pub fn verify_token_hash(secret: str, stored_hash_hex: str) -> bool {
+    let expected: Vec<u8> = hex_to_bytes(stored_hash_hex) ?? return false
+    if expected.len() != 32 { return false }
+    let actual: [u8; 32] = std.crypto.sha256(std.bytes.of_str(secret).view_of())
+    std.crypto.ct_eq_fixed(actual, expected.view_of())
+}
+
+pub struct ApiKeyParts {
+    pub id: str,
+    pub prefix: str,
+    pub secret: str,
+    pub token: str,
+    pub token_hash: str,
+}
+
+pub fn new_api_key_parts() -> ApiKeyParts needs { std.sys.Random } fails { std.os.Errno } {
+    let id: str = new_id("key")?
+    let prefix: str = std.enc.hex_str(random_bytes(4)?.view_of())
+    let secret: str = random_b64(32)?
+    let token: str = "phk_${prefix}_$secret"
+    let token_hash: str = sha256_hex_str(secret)
+    ApiKeyParts { id, prefix, secret, token, token_hash }
+}
+
+// ---------- Webhook signatures ----------
+
+pub fn hmac_hex(secret: [u8], data: [u8]) -> str {
+    let mac: [u8; 32] = std.crypto.hmac_sha256(secret, data)
+    let out: str = std.text.with_capacity(64)
+    std.enc.push_hex(mut out, mac, 32)
+    out
+}
+
+pub fn hmac_hex_matches(secret: [u8], data: [u8], hex: str) -> bool {
+    let tag: [u8; 32] = hex_to_32(hex) ?? return false
+    std.crypto.hmac_sha256_verify(secret, data, tag)
+}
+
+fn within_tolerance(ts: i64, now_s: i64, tolerance_s: i64) -> bool {
+    if ts < 0 || tolerance_s < 0 { return false }
+    let (hi, lo): (i64, i64) = if ts > now_s { (ts, now_s) } else { (now_s, ts) }
+    let skew: i64 = std.i64.checked_sub(hi, lo) catch { std.Overflow => return false }
+    skew <= tolerance_s
+}
+
+fn strip_sha256_prefix(v: str) -> Option<str> {
+    let parts: Vec<str> = v.split("=")
+    if parts.len() != 2 { return .None }
+    if parts[0] != "sha256" { return .None }
+    if parts[1].len() != 64 { return .None }
+    .Some(parts[1].clone())
+}
+
+fn signed_ts_body(ts: str, body: [u8]) -> std.bytes.Bytes {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(ts.len() + 1 + body.len)
+    b.push_str(ts)
+    b.push_byte('.')
+    b.push_bytes(body)
+    b
+}
+
+pub fn verify_posthook_signature(secret: [u8], sig_header: Option<str>, ts_header: Option<str>, body: [u8], now_s: i64, tolerance_s: i64) -> bool {
+    let .Some(sv) = sig_header else { return false }
+    let .Some(ts) = ts_header else { return false }
+    let ts_num: i64 = std.num.parse_i64(ts) ?? return false
+    if !within_tolerance(ts_num, now_s, tolerance_s) { return false }
+    let hex: str = strip_sha256_prefix(sv) ?? return false
+    let signed: std.bytes.Bytes = signed_ts_body(ts, body)
+    hmac_hex_matches(secret, signed.view_of(), hex)
+}
+
+pub fn verify_github_signature(secret: [u8], sig_header: Option<str>, body: [u8]) -> bool {
+    let .Some(sv) = sig_header else { return false }
+    let hex: str = strip_sha256_prefix(sv) ?? return false
+    hmac_hex_matches(secret, body, hex)
+}
+
+struct StripeSig {
+    t_text: str,
+    v1_tags: Vec<str>,
+}
+
+fn parse_stripe_header(raw: str) -> Option<StripeSig> {
+    let parts: Vec<str> = raw.split(",")
+    let t_text: str = ""
+    let v1_tags: Vec<str> = []
+    for part in parts {
+        let trimmed: str = part.trim()
+        let eq: Vec<str> = trimmed.split("=")
+        if eq.len() != 2 { continue }
+        let key: str = eq[0].trim()
+        let val: str = eq[1].trim()
+        if key == "t" {
+            t_text = val
+        } else if key == "v1" && val.len() > 0 {
+            if v1_tags.len() >= 8 { return .None }
+            v1_tags.push(val)
+        }
+    }
+    if t_text.len() == 0 || v1_tags.len() == 0 { return .None }
+    .Some(StripeSig { t_text, v1_tags })
+}
+
+pub fn verify_stripe_signature(secret: [u8], sig_header: Option<str>, body: [u8], now_s: i64, tolerance_s: i64) -> bool {
+    let .Some(raw) = sig_header else { return false }
+    let .Some(parsed) = parse_stripe_header(raw) else { return false }
+    let ts: i64 = std.num.parse_i64(parsed.t_text) ?? return false
+    if !within_tolerance(ts, now_s, tolerance_s) { return false }
+    let signed: std.bytes.Bytes = signed_ts_body(parsed.t_text, body)
+    let matched: bool = false
+    for tag_hex in parsed.v1_tags {
+        if tag_hex.len() != 64 { continue }
+        if hmac_hex_matches(secret, signed.view_of(), tag_hex) { matched = true }
+    }
+    matched
+}
+
+pub fn verify_inbound(
+    preset: str,
+    secret: [u8],
+    sig_header: Option<str>,
+    ts_header: Option<str>,
+    github_header: Option<str>,
+    stripe_header: Option<str>,
+    body: [u8],
+    now_s: i64,
+    tolerance_s: i64,
+) -> bool {
+    if preset == "github" {
+        verify_github_signature(secret, github_header, body)
+    } else if preset == "stripe" {
+        verify_stripe_signature(secret, stripe_header, body, now_s, tolerance_s)
+    } else if preset == "none" {
+        true
+    } else {
+        verify_posthook_signature(secret, sig_header, ts_header, body, now_s, tolerance_s)
+    }
+}
+
+pub fn sign_outbound(secret: [u8], timestamp_s: i64, body: [u8]) -> (str, str) {
+    let ts: str = "$timestamp_s"
+    let signed: std.bytes.Bytes = signed_ts_body(ts, body)
+    let sig = "sha256=${hmac_hex(secret, signed.view_of())}"
+    (ts, sig)
+}
+
+// ---------- Destination URL / SSRF validation ----------
+
+fn is_digits(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let b: u8 = s.byte(i)
+        if b < '0' || b > '9' { return false }
+    }
+    true
+}
+
+fn parse_ipv4_literal(host: str) -> Option<[u8; 4]> {
+    let parts: Vec<str> = host.split(".")
+    if parts.len() != 4 { return .None }
+    let out: [u8; 4] = [0u8; 4]
+    for i in 0..4 {
+        let p: str = parts[i]
+        if !is_digits(p) || p.len() > 3 { return .None }
+        let v: u64 = std.num.parse_u64(p) ?? return .None
+        if v > 255 { return .None }
+        out[i] = v.to_u8()
+    }
+    .Some(out)
+}
+
+fn ipv4_is_link_local(ip: [u8; 4]) -> bool {
+    ip[0] == 169 && ip[1] == 254
+}
+
+fn ipv4_is_loopback(ip: [u8; 4]) -> bool {
+    ip[0] == 127
+}
+
+fn ipv4_is_private(ip: [u8; 4]) -> bool {
+    ip[0] == 10
+        || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31)
+        || (ip[0] == 192 && ip[1] == 168)
+        || (ip[0] == 100 && ip[1] >= 64 && ip[1] <= 127)
+        || (ip[0] == 0)
+}
+
+pub fn validate_destination_url(url: str, ssrf_policy: str, allow_http: bool) -> Option<str> {
+    if url.len() == 0 || url.len() > 2048 { return .Some("Destination URL must be 1–2048 characters.") }
+    let lower: str = std.text.lower(url)
+    let is_https: bool = lower.starts_with("https://")
+    let is_http: bool = lower.starts_with("http://")
+    if !is_https && !is_http { return .Some("Destination URL must start with https:// or http://.") }
+    if is_http && !allow_http { return .Some("HTTP destinations are disabled. Use https:// or enable HTTP destinations.") }
+    let scheme_len: u64 = if is_https { 8 } else { 7 }
+    let rest: str = url[scheme_len..url.len()]
+    let end: u64 = rest.len()
+    for i in 0..rest.len() {
+        let b: u8 = rest.byte(i)
+        if b == '/' || b == '?' || b == '#' {
+            end = i
+            break
+        }
+    }
+    let authority: str = rest[0..end].clone()
+    if authority.len() == 0 { return .Some("Destination URL is missing a host.") }
+    if authority.contains("@") { return .Some("Destination URL must not include credentials.") }
+    let host_raw: str = authority.clone()
+    if authority.starts_with("[") {
+        let close: u64 = authority.find("]") catch { std.NotFound {} => return .Some("Destination URL has an invalid IPv6 host.") }
+        host_raw = authority[0..close + 1].clone()
+    } else if authority.contains(":") {
+        let parts: Vec<str> = authority.split(":")
+        if parts.len() != 2 || !is_digits(parts[1]) { return .Some("Destination URL has an invalid port.") }
+        host_raw = parts[0].clone()
+    }
+    let host: str = std.text.lower(host_raw)
+    if host == "metadata.google.internal" || host == "metadata" || host == "instance-data" {
+        return .Some("Cloud metadata hostnames are never allowed.")
+    }
+    if host.len() == 0 || host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal") {
+        if ssrf_policy != "private" { return .Some("This host is private or local. Set the destination to private policy to allow it.") }
+    }
+    if host.starts_with("[") {
+        if host.starts_with("[fe80") || host.starts_with("[ff") || host.starts_with("[fd00:ec2") {
+            return .Some("Link-local and metadata addresses are never allowed.")
+        }
+        if ssrf_policy != "private" { return .Some("IPv6 destinations require the private policy.") }
+        return .None
+    }
+    if parse_ipv4_literal(host) is .Some(ip) {
+        if ipv4_is_link_local(ip) {
+            return .Some("Link-local and metadata addresses are never allowed.")
+        }
+        if ipv4_is_private(ip) || ipv4_is_loopback(ip) {
+            if ssrf_policy != "private" { return .Some("Private IP destinations require the private policy.") }
+        }
+    } else if host.ends_with(".localhost") || host == "localhost" {
+        if ssrf_policy != "private" { return .Some("Private destinations require the private policy.") }
+    }
+    .None
+}

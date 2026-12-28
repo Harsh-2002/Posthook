@@ -1,0 +1,126 @@
+namespace posthook
+
+@derive(std.Json)
+struct HealthBody {
+    ok: bool,
+    version: str,
+    mode: str,
+}
+
+fn security_headers(move resp: http.Response, state: AppState, settings: Settings) -> http.Response {
+    let r: http.Response = resp
+        .with_header("X-Content-Type-Options", "nosniff")
+        .with_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        .with_header("X-Frame-Options", "DENY")
+        .with_header("Cross-Origin-Opener-Policy", "same-origin")
+        .with_header("Cross-Origin-Resource-Policy", "same-origin")
+        .with_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if state.csp.len() > 0 {
+        r = r.with_header("Content-Security-Policy", state.csp.clone())
+    }
+    if std.text.lower(settings.base_url).starts_with("https://") {
+        r = r.with_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    }
+    r
+}
+
+fn serve_ui(req: http.Request, state: AppState) -> http.Response needs { std.sys.Fs, std.Log } {
+    let method: http.Method = req.method()
+    if !(method is .Get || method is .Head) {
+        return api_error(405, "method_not_allowed", "Method not allowed.")
+    }
+    let path: str = req_path(req)
+    let root: std.path.OsPath = std.path.OsPath.from_str(state.web_dir.clone())
+    let is_asset: bool = path.starts_with("/_app/immutable/")
+    let cache: str = if is_asset { "public, max-age=31536000, immutable" } else { "no-cache" }
+    let opts: http.FileOptions = http.FileOptions { index: .None, cache_control: .Some(cache.clone()) }
+    if path == "/" || path == "/index.html" {
+        let idx: http.Response = http.serve_file(root, "/200.html", req, http.FileOptions { index: .None, cache_control: .Some("no-cache") })
+        return idx
+    }
+    let res: http.Response = http.serve_file(root, path.clone(), req, opts)
+    if res.status == 404 && !path.starts_with("/_app/") && !path.contains(".") {
+        return http.serve_file(root, "/200.html", req, http.FileOptions { index: .None, cache_control: .Some("no-cache") })
+    }
+    res
+}
+
+fn handle_http(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.sys.Fs, http.Client, http.SseHub, std.Log } {
+    let path: str = req_path(req)
+    if path.starts_with("/api/v1") {
+        let settings: Settings = load_settings_or_default()
+        let resp: http.Response = handle_api(req, state)
+        return security_headers(move resp, state, settings)
+    }
+    if path == "/healthz" {
+        let settings: Settings = load_settings_or_default()
+        let resp: http.Response = api_ok(200, HealthBody { ok: true, version: VERSION.clone(), mode: if state.public_mode { "public" } else { "private" } })
+        return security_headers(move resp, state, settings)
+    }
+    if path == "/readyz" {
+        let settings: Settings = load_settings_or_default()
+        let ok: bool = try {
+            let _ = sql.scalar<i64>("SELECT 1", [])?
+            true
+        } catch {
+            sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => false,
+        }
+        if !ok {
+            let resp: http.Response = api_error(503, "not_ready", "The database is not ready.")
+            return security_headers(move resp, state, settings)
+        }
+        let resp: http.Response = api_ok(200, HealthBody { ok: true, version: VERSION.clone(), mode: if state.public_mode { "public" } else { "private" } })
+        return security_headers(move resp, state, settings)
+    }
+    if path.starts_with("/in/") {
+        let settings: Settings = load_settings_or_default()
+        let resp: http.Response = handle_ingest(req, state) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => api_error(503, "store_unavailable", "Could not store the event. Retry shortly.") }
+        return security_headers(move resp, state, settings)
+    }
+    let settings: Settings = load_settings_or_default()
+    let resp: http.Response = serve_ui(req, state)
+    security_headers(move resp, state, settings)
+}
+
+fn handle_stream(meta: http.RequestMeta, req: http.Request, state: AppState) -> http.Outcome needs { sql.Db, std.sys.Clock, std.sys.Fs, http.SseHub } {
+    let settings: Settings = load_settings_or_default()
+    let ctx_opt: Option<AuthCtx> = authenticate(req, state)
+    let .Some(ctx) = ctx_opt else {
+        let resp: http.Response = api_error(401, "unauthorized", "Sign in or provide an API key.")
+        return .Reply(security_headers(move resp, state, settings))
+    }
+    if !ctx.can("read") {
+        let resp: http.Response = api_error(403, "forbidden", "This API key does not have the required scope.")
+        return .Reply(security_headers(move resp, state, settings))
+    }
+    if !http.SseHub.subscribe(meta.conn_id, STREAM_TOPIC.clone()) {
+        let resp: http.Response = api_error(503, "stream_unavailable", "The live event stream is unavailable.")
+        return .Reply(security_headers(move resp, state, settings))
+    }
+    let ready: http.SseFrame = http.SseFrame { event: "ready", id: "", data: "{}" }
+    let _ = http.SseHub.push_to(meta.conn_id, ready)
+    let head: http.ResponseHead = http.ResponseHead.sse()
+    let config: http.SseConfig = http.SseConfig { max_queue_bytes: 262_144, heartbeat_ms: 15_000, write_timeout_ms: 0 }
+    .Sse { head, config, flight: http.FlightId.new(1u64) }
+}
+
+pub layer Web(state: AppState): http.Exchange needs { sql.Db, std.sys.Clock, std.sys.Random, std.sys.Fs, http.Client, http.SseHub, std.Log } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_stream(.Get, "/api/v1/stream", 1)?
+        b.add(.Get, "/*rest", 10)?
+        b.add(.Head, "/*rest", 11)?
+        b.add(.Post, "/*rest", 12)?
+        b.add(.Put, "/*rest", 13)?
+        b.add(.Patch, "/*rest", 14)?
+        b.add(.Delete, "/*rest", 15)?
+        b.add(.Options, "/*rest", 16)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if meta.route_id == 1u32 {
+            return handle_stream(meta, req, state)
+        }
+        let resp: http.Response = handle_http(req, state)
+        .Reply(resp)
+    }
+}

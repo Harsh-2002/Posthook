@@ -1,0 +1,551 @@
+namespace posthook
+
+pub const VERSION: str = "0.1.0"
+
+pub const SCHEMA_V1: str = """
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY NOT NULL,
+  value TEXT NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY NOT NULL,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  csrf_hash TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL,
+  last_seen_at_ms INTEGER NOT NULL,
+  idle_expires_at_ms INTEGER NOT NULL,
+  absolute_expires_at_ms INTEGER NOT NULL,
+  revoked_at_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS api_keys (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  prefix TEXT NOT NULL UNIQUE,
+  token_hash TEXT NOT NULL UNIQUE,
+  scopes TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL,
+  last_used_at_ms INTEGER,
+  expires_at_ms INTEGER,
+  revoked_at_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS endpoints (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  verification_preset TEXT NOT NULL DEFAULT 'posthook',
+  secret_sealed BLOB,
+  secret_hint TEXT,
+  previous_secret_sealed BLOB,
+  previous_secret_hint TEXT,
+  previous_secret_until_ms INTEGER,
+  reject_invalid INTEGER NOT NULL DEFAULT 1,
+  replay_tolerance_s INTEGER NOT NULL DEFAULT 300,
+  paused_at_ms INTEGER,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  deleted_at_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS destinations (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  url TEXT NOT NULL,
+  method TEXT NOT NULL DEFAULT 'POST',
+  signing_secret_sealed BLOB,
+  signing_secret_hint TEXT,
+  previous_signing_secret_sealed BLOB,
+  previous_signing_secret_hint TEXT,
+  previous_signing_secret_until_ms INTEGER,
+  extra_headers_sealed BLOB,
+  extra_header_names_json TEXT NOT NULL DEFAULT '[]',
+  timeout_ms INTEGER,
+  ssrf_policy TEXT NOT NULL DEFAULT 'public',
+  allow_http INTEGER NOT NULL DEFAULT 0,
+  paused_at_ms INTEGER,
+  breaker_failures INTEGER NOT NULL DEFAULT 0,
+  breaker_open_until_ms INTEGER,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  deleted_at_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS routes (
+  id TEXT PRIMARY KEY NOT NULL,
+  endpoint_id TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  filter_json TEXT,
+  transform TEXT NOT NULL DEFAULT 'original',
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  deleted_at_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_routes_endpoint ON routes(endpoint_id);
+CREATE TABLE IF NOT EXISTS route_destinations (
+  route_id TEXT NOT NULL,
+  destination_id TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (route_id, destination_id)
+);
+CREATE INDEX IF NOT EXISTS idx_route_destinations_dest ON route_destinations(destination_id);
+CREATE TABLE IF NOT EXISTS events (
+  id TEXT PRIMARY KEY NOT NULL,
+  endpoint_id TEXT NOT NULL,
+  received_at_ms INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  query TEXT NOT NULL DEFAULT '',
+  headers_json TEXT NOT NULL,
+  content_type TEXT NOT NULL DEFAULT '',
+  remote_ip TEXT,
+  signature_state TEXT NOT NULL,
+  signature_preset TEXT NOT NULL,
+  event_type TEXT NOT NULL DEFAULT '',
+  external_id TEXT,
+  idempotency_kind TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  body_sha256 TEXT NOT NULL,
+  body_size INTEGER NOT NULL,
+  duplicate_count INTEGER NOT NULL DEFAULT 0,
+  last_duplicate_at_ms INTEGER,
+  expires_at_ms INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_events_endpoint_idem ON events(endpoint_id, idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_events_received ON events(received_at_ms DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_events_endpoint_received ON events(endpoint_id, received_at_ms DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_events_expiry ON events(expires_at_ms);
+CREATE TABLE IF NOT EXISTS event_bodies (
+  event_id TEXT PRIMARY KEY NOT NULL,
+  body BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deliveries (
+  id TEXT PRIMARY KEY NOT NULL,
+  event_id TEXT NOT NULL,
+  route_id TEXT NOT NULL,
+  destination_id TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'event',
+  replay_of_delivery_id TEXT,
+  status TEXT NOT NULL DEFAULT 'queued',
+  attempts_total INTEGER NOT NULL DEFAULT 0,
+  automatic_attempts_used INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL,
+  manual_due INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at_ms INTEGER,
+  claim_token TEXT,
+  claim_epoch INTEGER NOT NULL DEFAULT 0,
+  lease_expires_at_ms INTEGER,
+  last_http_status INTEGER,
+  last_error TEXT,
+  dead_reason TEXT,
+  dead_at_ms INTEGER,
+  delivered_at_ms INTEGER,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deliveries_due ON deliveries(next_attempt_at_ms, destination_id, id);
+CREATE INDEX IF NOT EXISTS idx_deliveries_event ON deliveries(event_id, created_at_ms);
+CREATE INDEX IF NOT EXISTS idx_deliveries_status ON deliveries(status, updated_at_ms DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_deliveries_route ON deliveries(route_id, status);
+CREATE TABLE IF NOT EXISTS attempts (
+  id TEXT PRIMARY KEY NOT NULL,
+  delivery_id TEXT NOT NULL,
+  attempt_no INTEGER NOT NULL,
+  manual INTEGER NOT NULL DEFAULT 0,
+  claim_token TEXT NOT NULL,
+  state TEXT NOT NULL,
+  started_at_ms INTEGER NOT NULL,
+  finished_at_ms INTEGER,
+  duration_ms INTEGER,
+  resolved_ip TEXT,
+  request_headers_json TEXT NOT NULL DEFAULT '{}',
+  request_body_sha256 TEXT NOT NULL DEFAULT '',
+  request_body_bytes INTEGER NOT NULL DEFAULT 0,
+  http_status INTEGER,
+  error_code TEXT,
+  error_message TEXT,
+  response_headers_json TEXT,
+  response_body_prefix BLOB,
+  response_body_bytes INTEGER,
+  response_truncated INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_attempts_delivery ON attempts(delivery_id, attempt_no DESC);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at_ms INTEGER NOT NULL,
+  actor_type TEXT NOT NULL,
+  actor_id TEXT,
+  action TEXT NOT NULL,
+  resource_type TEXT,
+  resource_id TEXT,
+  metadata_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at_ms DESC, id DESC);
+"""
+
+pub const MIGRATIONS: Vec<sql.Migration> = [
+    sql.Migration { version: 1, name: "initial", up: SCHEMA_V1 },
+]
+
+pub fn init_db() -> u64 needs { sql.Db } fails { sql.Error } {
+    sql.migrate(MIGRATIONS)?
+}
+
+pub fn now_ms() -> i64 needs { std.sys.Clock } {
+    std.time.wall_ns() / 1_000_000
+}
+
+pub fn now_s() -> i64 needs { std.sys.Clock } {
+    std.time.wall_ns() / 1_000_000_000
+}
+
+// ---------- Settings ----------
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct SettingRow {
+    pub key: str,
+    pub value: str,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Settings {
+    pub base_url: str,
+    pub event_retention_days: i64,
+    pub dead_letter_retention_days: i64,
+    pub max_payload_bytes: i64,
+    pub ingress_rate_limit_rpm: i64,
+    pub request_timeout_ms: i64,
+    pub max_attempts: i64,
+    pub base_delay_ms: i64,
+    pub max_delay_ms: i64,
+    pub honor_retry_after: bool,
+    pub concurrent_deliveries: i64,
+    pub allow_http_destinations: bool,
+    pub require_signing_secret: bool,
+    pub signature_header: str,
+    pub timestamp_header: str,
+    pub signature_tolerance_s: i64,
+    pub rotation_grace_minutes: i64,
+}
+
+pub fn default_settings(base_url: str) -> Settings {
+    Settings {
+        base_url: base_url.clone(),
+        event_retention_days: 30,
+        dead_letter_retention_days: 30,
+        max_payload_bytes: 1_048_576,
+        ingress_rate_limit_rpm: 0,
+        request_timeout_ms: 10_000,
+        max_attempts: 5,
+        base_delay_ms: 30_000,
+        max_delay_ms: 3_600_000,
+        honor_retry_after: true,
+        concurrent_deliveries: 16,
+        allow_http_destinations: false,
+        require_signing_secret: true,
+        signature_header: "X-Posthook-Signature",
+        timestamp_header: "X-Posthook-Timestamp",
+        signature_tolerance_s: 300,
+        rotation_grace_minutes: 60,
+    }
+}
+
+fn parse_bool_setting(s: str, fallback: bool) -> bool {
+    if s == "true" || s == "1" || s == "on" { true }
+    else if s == "false" || s == "0" || s == "off" { false }
+    else { fallback }
+}
+
+pub fn load_settings() -> Settings needs { sql.Db } fails { sql.Error } {
+    let rows: Vec<SettingRow> = sql"SELECT key, value FROM settings".query_as<SettingRow>()?
+    let base_url: str = "http://127.0.0.1:8787"
+    let event_retention_days: i64 = 30
+    let dead_letter_retention_days: i64 = 30
+    let max_payload_bytes: i64 = 1_048_576
+    let ingress_rate_limit_rpm: i64 = 0
+    let request_timeout_ms: i64 = 10_000
+    let max_attempts: i64 = 5
+    let base_delay_ms: i64 = 30_000
+    let max_delay_ms: i64 = 3_600_000
+    let honor_retry_after: bool = true
+    let concurrent_deliveries: i64 = 16
+    let allow_http_destinations: bool = false
+    let require_signing_secret: bool = true
+    let signature_header: str = "X-Posthook-Signature"
+    let timestamp_header: str = "X-Posthook-Timestamp"
+    let signature_tolerance_s: i64 = 300
+    let rotation_grace_minutes: i64 = 60
+    for row in rows {
+        let v: str = row.value.clone()
+        let key: str = row.key.clone()
+        if key == "base_url" { base_url = v }
+        else if key == "event_retention_days" { event_retention_days = std.num.parse_i64(v) ?? event_retention_days }
+        else if key == "dead_letter_retention_days" { dead_letter_retention_days = std.num.parse_i64(v) ?? dead_letter_retention_days }
+        else if key == "max_payload_bytes" { max_payload_bytes = std.num.parse_i64(v) ?? max_payload_bytes }
+        else if key == "ingress_rate_limit_rpm" { ingress_rate_limit_rpm = std.num.parse_i64(v) ?? ingress_rate_limit_rpm }
+        else if key == "request_timeout_ms" { request_timeout_ms = std.num.parse_i64(v) ?? request_timeout_ms }
+        else if key == "max_attempts" { max_attempts = std.num.parse_i64(v) ?? max_attempts }
+        else if key == "base_delay_ms" { base_delay_ms = std.num.parse_i64(v) ?? base_delay_ms }
+        else if key == "max_delay_ms" { max_delay_ms = std.num.parse_i64(v) ?? max_delay_ms }
+        else if key == "honor_retry_after" { honor_retry_after = parse_bool_setting(v, honor_retry_after) }
+        else if key == "concurrent_deliveries" { concurrent_deliveries = std.num.parse_i64(v) ?? concurrent_deliveries }
+        else if key == "allow_http_destinations" { allow_http_destinations = parse_bool_setting(v, allow_http_destinations) }
+        else if key == "require_signing_secret" { require_signing_secret = parse_bool_setting(v, require_signing_secret) }
+        else if key == "signature_header" { signature_header = v }
+        else if key == "timestamp_header" { timestamp_header = v }
+        else if key == "signature_tolerance_s" { signature_tolerance_s = std.num.parse_i64(v) ?? signature_tolerance_s }
+        else if key == "rotation_grace_minutes" { rotation_grace_minutes = std.num.parse_i64(v) ?? rotation_grace_minutes }
+    }
+    Settings {
+        base_url: base_url.clone(),
+        event_retention_days,
+        dead_letter_retention_days,
+        max_payload_bytes,
+        ingress_rate_limit_rpm,
+        request_timeout_ms,
+        max_attempts,
+        base_delay_ms,
+        max_delay_ms,
+        honor_retry_after,
+        concurrent_deliveries,
+        allow_http_destinations,
+        require_signing_secret,
+        signature_header: signature_header.clone(),
+        timestamp_header: timestamp_header.clone(),
+        signature_tolerance_s,
+        rotation_grace_minutes,
+    }
+}
+
+pub fn put_setting(key: str, value: str, at_ms: i64) -> () needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"INSERT INTO settings(key, value, updated_at_ms) VALUES($key, $value, $at_ms) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms")?
+        ()
+    })?
+}
+
+// ---------- Row types ----------
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct UserRow {
+    pub id: str,
+    pub username: str,
+    pub password_hash: str,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct SessionRow {
+    pub id: str,
+    pub user_id: str,
+    pub token_hash: str,
+    pub csrf_hash: str,
+    pub created_at_ms: i64,
+    pub last_seen_at_ms: i64,
+    pub idle_expires_at_ms: i64,
+    pub absolute_expires_at_ms: i64,
+    pub revoked_at_ms: Option<i64>,
+}
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct ApiKeyRow {
+    pub id: str,
+    pub name: str,
+    pub prefix: str,
+    pub token_hash: str,
+    pub scopes: str,
+    pub created_at_ms: i64,
+    pub last_used_at_ms: Option<i64>,
+    pub expires_at_ms: Option<i64>,
+    pub revoked_at_ms: Option<i64>,
+}
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct EndpointRow {
+    pub id: str,
+    pub name: str,
+    pub slug: str,
+    pub verification_preset: str,
+    pub secret_sealed: Option<Vec<u8>>,
+    pub secret_hint: Option<str>,
+    pub previous_secret_sealed: Option<Vec<u8>>,
+    pub previous_secret_hint: Option<str>,
+    pub previous_secret_until_ms: Option<i64>,
+    pub reject_invalid: bool,
+    pub replay_tolerance_s: i64,
+    pub paused_at_ms: Option<i64>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub deleted_at_ms: Option<i64>,
+}
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct DestinationRow {
+    pub id: str,
+    pub name: str,
+    pub url: str,
+    pub method: str,
+    pub signing_secret_sealed: Option<Vec<u8>>,
+    pub signing_secret_hint: Option<str>,
+    pub previous_signing_secret_sealed: Option<Vec<u8>>,
+    pub previous_signing_secret_hint: Option<str>,
+    pub previous_signing_secret_until_ms: Option<i64>,
+    pub extra_headers_sealed: Option<Vec<u8>>,
+    pub extra_header_names_json: str,
+    pub timeout_ms: Option<i64>,
+    pub ssrf_policy: str,
+    pub allow_http: bool,
+    pub paused_at_ms: Option<i64>,
+    pub breaker_failures: i64,
+    pub breaker_open_until_ms: Option<i64>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub deleted_at_ms: Option<i64>,
+}
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct RouteRow {
+    pub id: str,
+    pub endpoint_id: str,
+    pub name: str,
+    pub enabled: bool,
+    pub filter_json: Option<str>,
+    pub transform: str,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub deleted_at_ms: Option<i64>,
+}
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct EventRow {
+    pub id: str,
+    pub endpoint_id: str,
+    pub received_at_ms: i64,
+    pub method: str,
+    pub path: str,
+    pub query: str,
+    pub headers_json: str,
+    pub content_type: str,
+    pub remote_ip: Option<str>,
+    pub signature_state: str,
+    pub signature_preset: str,
+    pub event_type: str,
+    pub external_id: Option<str>,
+    pub idempotency_kind: str,
+    pub idempotency_key: str,
+    pub body_sha256: str,
+    pub body_size: i64,
+    pub duplicate_count: i64,
+    pub last_duplicate_at_ms: Option<i64>,
+    pub expires_at_ms: i64,
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct EventBodyRow {
+    pub event_id: str,
+    pub body: Vec<u8>,
+}
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct DeliveryRow {
+    pub id: str,
+    pub event_id: str,
+    pub route_id: str,
+    pub destination_id: str,
+    pub origin: str,
+    pub replay_of_delivery_id: Option<str>,
+    pub status: str,
+    pub attempts_total: i64,
+    pub automatic_attempts_used: i64,
+    pub max_attempts: i64,
+    pub manual_due: bool,
+    pub next_attempt_at_ms: Option<i64>,
+    pub claim_token: Option<str>,
+    pub claim_epoch: i64,
+    pub lease_expires_at_ms: Option<i64>,
+    pub last_http_status: Option<i64>,
+    pub last_error: Option<str>,
+    pub dead_reason: Option<str>,
+    pub dead_at_ms: Option<i64>,
+    pub delivered_at_ms: Option<i64>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct AttemptRow {
+    pub id: str,
+    pub delivery_id: str,
+    pub attempt_no: i64,
+    pub manual: bool,
+    pub claim_token: str,
+    pub state: str,
+    pub started_at_ms: i64,
+    pub finished_at_ms: Option<i64>,
+    pub duration_ms: Option<i64>,
+    pub resolved_ip: Option<str>,
+    pub request_headers_json: str,
+    pub request_body_sha256: str,
+    pub request_body_bytes: i64,
+    pub http_status: Option<i64>,
+    pub error_code: Option<str>,
+    pub error_message: Option<str>,
+    pub response_headers_json: Option<str>,
+    pub response_body_prefix: Option<Vec<u8>>,
+    pub response_body_bytes: Option<i64>,
+    pub response_truncated: bool,
+}
+
+pub fn audit(actor_type: str, actor_id: str, action: str, resource_type: str, resource_id: str, metadata_json: str) -> () needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let at: i64 = now_ms()
+    let _ = sql.exec(
+        "INSERT INTO audit_log(at_ms, actor_type, actor_id, action, resource_type, resource_id, metadata_json) VALUES(?, ?, ?, ?, ?, ?, ?)",
+        [sql.int(at), sql.text(actor_type), sql.text(actor_id), sql.text(action), sql.text(resource_type), sql.text(resource_id), sql.text(metadata_json)],
+    )?
+}
+
+pub fn load_settings_or_default() -> Settings needs { sql.Db } {
+    try {
+        load_settings()?
+    } catch {
+        sql.Error.Connection
+        | sql.Error.Busy
+        | sql.Error.Timeout
+        | sql.Error.UniqueViolation
+        | sql.Error.ForeignKeyViolation
+        | sql.Error.Constraint
+        | sql.Error.Syntax { .. }
+        | sql.Error.NotFound
+        | sql.Error.Decode
+        | sql.Error.Transaction
+        | sql.Error.MigrationMismatch { .. }
+        | sql.Error.Usage
+        | sql.Error.Internal => default_settings("http://127.0.0.1:8787"),
+    }
+}
+
+pub fn audit_best_effort(actor_type: str, actor_id: str, action: str, resource_type: str, resource_id: str, metadata_json: str) -> () needs { sql.Db, std.sys.Clock, std.Log } {
+    audit(actor_type, actor_id, action, resource_type, resource_id, metadata_json) catch {
+        sql.Error.Connection
+        | sql.Error.Busy
+        | sql.Error.Timeout
+        | sql.Error.UniqueViolation
+        | sql.Error.ForeignKeyViolation
+        | sql.Error.Constraint
+        | sql.Error.Syntax { .. }
+        | sql.Error.NotFound
+        | sql.Error.Decode
+        | sql.Error.Transaction
+        | sql.Error.MigrationMismatch { .. }
+        | sql.Error.Usage
+        | sql.Error.Internal => note_handled_error("audit"),
+    }
+}

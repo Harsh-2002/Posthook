@@ -1,0 +1,198 @@
+# Posthook
+
+Self-hosted webhook server in one binary and one SQLite file.
+
+Receive any HTTP request on a capability URL, keep the exact bytes, verify provider signatures,
+deduplicate, filter, fan out to signed destinations with durable retries, and inspect or replay
+everything from the operator console or API.
+
+- **Backend:** Blood 0.0.25 (`posthook` package under `src/`), `pkg/http`, `sql` + `sql.sqlite`
+  (pure-Blood SQLite, no FFI), Argon2id password hashing, AES-256-GCM secret sealing.
+- **Console:** SvelteKit 3 SPA under `ui/`, built statically and served by the Blood binary.
+- **Product and design contracts:** [`PRODUCT.md`](./PRODUCT.md), [`DESIGN.md`](./DESIGN.md),
+  [`docs/API.md`](./docs/API.md).
+
+This is a v0.1 single-owner MVP. Blood is pre-alpha and its crypto/TLS are unaudited; see
+[Security and limits](#security-and-limits).
+
+## Quick start
+
+Requirements: Linux x86-64 (Haswell/Zen or newer) with Clang 16+ and `blood` 0.0.25 on `PATH`;
+Node.js 26+ with npm for building the console.
+
+```sh
+# 1. Build the console
+cd ui
+npm ci
+npm run build
+
+# 2. Build the server (from the repository root)
+cd ..
+blood build posthook.main -o posthook
+
+# 3. Run
+mkdir -p data
+POSTHOOK_ADDR=127.0.0.1 POSTHOOK_PORT=8787 \
+POSTHOOK_DB=./data/posthook.db POSTHOOK_WEB_DIR=./ui/build \
+POSTHOOK_BASE_URL=http://127.0.0.1:8787 \
+./posthook
+```
+
+On first start the server prints a one-time **setup token** to stderr (or set
+`POSTHOOK_SETUP_TOKEN`). Open the URL, go to `/setup`, enter the setup token, a username and a
+password (minimum 12 characters). Then create an endpoint and send a request to its ingress URL.
+
+`blood run` works the same way (`POSTHOOK_*` env). Run `cd ui && npm run check && npm run test:unit`
+for frontend checks; `blood check`, `blood test`, `blood lint`, and `blood build` for the backend.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `POSTHOOK_ADDR` | `127.0.0.1` | Listen IPv4 address (`0.0.0.0` for all interfaces). |
+| `POSTHOOK_PORT` | `8787` | Listen port. |
+| `POSTHOOK_DB` | `posthook.db` | SQLite database path. WAL files appear alongside it. |
+| `POSTHOOK_WEB_DIR` | `ui/build` | Static console build directory. |
+| `POSTHOOK_BASE_URL` | `http://127.0.0.1:<port>` | Externally reachable origin, used on first start to seed Settings → Base URL. Later changes go through Settings. |
+| `POSTHOOK_PUBLIC` | `0` | Set `1`/`true` for public mode: no authentication, no setup, no CSRF. `POSTHOOK_ACCESS=public` is also accepted. |
+| `POSTHOOK_SETUP_TOKEN` | random, printed at first start | One-time owner setup token. Required while no owner exists (private mode). |
+| `POSTHOOK_MASTER_KEY` | generated file `<db>.master.key` | 32-byte key, base64 or base64url. Encrypts endpoint/destination secrets and extra headers at rest. Back it up separately from the database. |
+
+CLI: `posthook` runs the server, `posthook --version` prints the version, and
+`printf '%s\n' 'new-password' | posthook reset-password [username]` resets the owner password and
+revokes all sessions (uses `POSTHOOK_DB`).
+
+## What is implemented (v0.1)
+
+- **Access modes:** private (default) and public (`POSTHOOK_PUBLIC=1` or `POSTHOOK_ACCESS=public`).
+  Private mode has first-run setup token, owner sign-in/out, Argon2id passwords, `HttpOnly; SameSite=Lax`
+  session cookie (`Secure` when Base URL is `https://`), CSRF token + Origin check for cookie
+  mutations, API keys (`phk_<prefix>_<secret>`) with `read`, `replay`, `manage`, `keys` scopes,
+  expiry and revocation. Public mode disables authentication entirely: the API is open, the console
+  opens straight to the overview, and `/setup`/`/login` redirect there. Tokens are stored hashed;
+  secrets are sealed with AES-256-GCM and only revealed once at creation/rotation.
+- **Endpoints:** create/list/get/patch/delete (typed slug confirmation), pause/resume, unique
+  `/in/{slug}` ingress URLs, request verification presets **Posthook**, **GitHub**, **Stripe** and
+  **none**, signing secret generation/rotation with previous-secret grace window, reject-invalid
+  toggle, synthetic test-event endpoint.
+- **Ingress:** any method accepted at `/in/{slug}`; exact raw bytes, headers, query, method and
+  content type stored; provider signatures verified in constant time before storage; GitHub
+  (`X-GitHub-Delivery`/`X-GitHub-Event`) and Stripe (`id`/`type`) metadata extraction; idempotency
+  via provider ID or `Idempotency-Key`/`X-Posthook-Idempotency-Key` with duplicate counter;
+  configurable max payload (16 KiB–10 MiB); 404/503/401/413/503 mappings.
+- **Routes:** per-endpoint rules with enabled toggle, deterministic filters (`all`/`any` over
+  method, path, header, query, JSON body fields; `equals`, `does_not_equal`, `contains`,
+  `starts_with`, `exists`, `does_not_exist`), filter preview against recent events, `original`
+  or `envelope` transform, multi-destination fan-out.
+- **Destinations:** reusable HTTP(S) targets with method POST/PUT/PATCH, extra headers
+  (write-only, sealed), optional timeout override, public/private SSRF policy and per-destination
+  HTTP opt-in, signing secret (generated or supplied, rotate), pause/resume, send-test-request,
+  delete protection while referenced by routes.
+- **Delivery engine:** SQLite outbox; event + deliveries created atomically; worker pool
+  (`concurrent_deliveries`, default 16) claims due deliveries with ownership token, claim epoch and
+  lease; attempts performed outside DB transactions; conditional fenced completion; automatic
+  retry with exponential backoff and ±10% jitter, `Retry-After` for 429/503, max attempts; 2xx
+  delivered, other 4xx/3xx permanent dead, 408/425/429/5xx/transport errors retryable; startup and
+  periodic lease recovery; response capture (16 KiB prefix, 256 KiB client cap); redacted request
+  headers snapshot; attempt history; manual retry (bypasses backoff and does not count against
+  automatic attempts), stop retries, bulk retry/stop, dead-letter delete.
+- **Events:** cursor-paginated search/filter list, detail with parsed headers/body (UTF-8 text or
+  base64), raw body download, single and bulk replay re-evaluating current routes and skipping
+  active duplicates by default.
+- **Overview:** real 24-hour counts, queue depth/oldest queued age, needs-attention deliveries, live
+  recent events, next retries, busiest endpoints and hourly received/delivered/dead series.
+- **Live updates:** one shared Server-Sent Events connection (`GET /api/v1/stream` via
+  `EventSource`) pushes `ready`, `event.received` and `delivery.updated` frames. The console
+  refreshes affected views on those events (and resyncs after reconnects); there is no API polling.
+- **Settings:** base URL, retention, payload/rate limits, timeouts, retry policy, concurrency, HTTP
+  destinations toggle, signing header names, tolerance, rotation grace, require-signing-secret.
+- **Console:** Signal Ledger design system (light/dark, responsive desktop/tablet/phone, inline SVG
+  icons, locally bundled Barlow + IBM Plex Mono), setup/login, onboarding, overview, endpoints and
+  event inspector, route/filter editor, destinations, deliveries/attempts, dead letters, API keys,
+  settings, keyboard shortcuts, offline banner and safe shell service worker.
+  Public mode opens directly, hides setup/login/sign-out and marks the instance as "Public mode".
+- **Operations:** `/healthz`, `/readyz`, security headers with CSP hashes generated from the build
+  (`ui/build/csp-hashes.json`), static SPA fallback to `200.html`, retention purge for expired
+  events and dead letters (background tick), graceful shutdown draining up to 5 s.
+
+## Architecture
+
+```
+ui/ (SvelteKit 3 SPA) ──build──► ui/build (200.html + _app/immutable + assets)
+                                      │ served by
+Blood binary: src/main.blood ── http.Exchange (src/web.blood) + SseHub.Memory
+   ├── /in/{slug}      → ingest.blood: verify signature → store_event transaction → 202
+   │                      └─ publishes event.received
+   ├── /api/v1/stream  → SSE subscription (src/stream.blood topic); ready + live frames
+   ├── /api/v1/*       → api*.blood: session/API-key auth → scope + CSRF → handlers
+   ├── /healthz,/readyz
+   └── everything else → static files, SPA fallback
+SQLite (WAL, sql.sqlite/bsqlite): 12 tables (see src/db.blood SCHEMA_V1)
+Worker pool (src/delivery.blood): claim fenced due deliveries → HTTP attempt → finish/backoff
+   └─ publishes delivery.updated on queue/attempt/delivery/retry/dead transitions
+Maintenance task: purge expired events / dead letters every 60 s
+```
+
+Key files under `src/`: `db.blood` (schema + settings + rows), `security.blood` (HMAC, Argon2id,
+AES-GCM sealing, tokens, URL/SSRF checks), `filters.blood` (filter evaluation + envelope),
+`ingest.blood` (ingress + event transaction), `delivery.blood` (outbound attempts + workers),
+`auth.blood` (sessions + auth), `stream.blood` (SSE publishers), `api*.blood` (management API),
+`web.blood` (Exchange routes + static), `main.blood` (config, wiring, CLI). See
+[`docs/API.md`](./docs/API.md) for the exact JSON API and SSE contract.
+
+## Security and limits
+
+- **Pre-alpha dependencies:** Blood and its `std.crypto`, `pkg/http` TLS and related crypto are
+  explicitly unaudited. Terminate public TLS at a reverse proxy (for example Caddy) and keep the
+  Blood process on a private interface; do not expose the binary directly to the public internet.
+- **Secrets at rest:** endpoint/destination secrets and extra headers are AES-256-GCM sealed with
+  the master key; API/session/CSRF tokens are hashed. The master key file is mode `0600`; back it
+  up separately from the database. Losing it makes stored secrets unrecoverable.
+- **SSRF:** destinations are validated on save (`https://` required unless HTTP is explicitly
+  enabled for the destination; cloud metadata names and link-local addresses always rejected;
+  private/loopback hosts require the private policy). The outbound client is configured with
+  `allow_http`/`allow_private_ips` enabled so those validated targets work; DNS names are resolved
+  by the HTTP client and not pinned/checked against private ranges. Treat destination creation as
+  an owner-only trusted action until that is hardened.
+- **Not enforced in v0.1:** per-endpoint ingress rate limit setting, login brute-force rate
+  limiting, and API-key `last_used_at` updates.
+- **Live stream:** SSE is an in-memory hub inside the single process (no cross-process fan-out, no
+  `Last-Event-ID` replay). On reconnect the console resyncs through the REST API; events arriving
+  while disconnected are not replayed over the stream.
+  Retention purge uses the settings and runs every 60 s.
+- **At-least-once delivery:** retries, lease expiry, manual retries and replay can duplicate
+  deliveries. `X-Posthook-Delivery` is stable across attempts; timestamps/signatures are fresh per
+  attempt. Redirects are not followed; 3xx is a permanent failure.
+- **Public mode:** anyone who can reach the URL can read and change everything (endpoints,
+  destinations, secrets shown once, API keys, settings, replays). Use it only on a trusted network
+  or behind a reverse-proxy access gate. Restart with the flag removed to return to private mode;
+  the existing owner account and data are preserved.
+- **Single node:** one process/one SQLite database; there is no cross-process leadership lock.
+  Use a process supervisor and keep a single instance per database file. Acknowledgements are
+  written before the 202 response; SQLite runs in WAL with `synchronous = NORMAL` (a power loss can
+  lose very recent commits).
+- **Compatibility:** ingress accepts any method on the capability URL. API keys do not authenticate
+  ingress. Session auth is browser-only; scripts should use API keys with the needed scope.
+
+## Development and verification
+
+```sh
+blood check
+blood test
+blood lint
+blood build posthook.main -o posthook
+
+cd ui
+npm run check
+npm run lint
+npm run test:unit
+npm run build
+```
+
+Deployment notes: run the binary under a supervisor on a private address, put Caddy (TLS) in front,
+set `POSTHOOK_BASE_URL=https://hooks.example.com`, mount the database + master key on persistent storage,
+and back up both. Point `POSTHOOK_WEB_DIR` at `ui/build` from the matching frontend build.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

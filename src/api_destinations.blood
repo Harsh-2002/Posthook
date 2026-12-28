@@ -1,0 +1,276 @@
+namespace posthook
+
+@derive(std.Json)
+pub struct HeaderInput {
+    pub name: str,
+    pub value: str,
+}
+
+@derive(std.Json)
+pub struct DestinationCreateReq {
+    pub name: str,
+    pub url: str,
+    pub method: Option<str> = .None,
+    pub signing_secret: Option<str> = .None,
+    pub headers: Option<Vec<HeaderInput>> = .None,
+    pub timeout_ms: Option<i64> = .None,
+    pub ssrf_policy: Option<str> = .None,
+    pub allow_http: Option<bool> = .None,
+    pub paused: Option<bool> = .None,
+}
+
+@derive(std.Json)
+pub struct DestinationPatchReq {
+    pub name: Option<str> = .None,
+    pub url: Option<str> = .None,
+    pub method: Option<str> = .None,
+    pub headers: Option<Vec<HeaderInput>> = .None,
+    pub timeout_ms: Option<i64> = .None,
+    pub ssrf_policy: Option<str> = .None,
+    pub allow_http: Option<bool> = .None,
+    pub paused: Option<bool> = .None,
+}
+
+@derive(std.Json)
+pub struct DestinationRotateReq {
+    pub signing_secret: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct DestinationListResponse {
+    pub data: Vec<DestinationView>,
+}
+
+@derive(std.Json)
+pub struct TestResult {
+    pub ok: bool,
+    pub status: Option<i64>,
+    pub duration_ms: Option<i64>,
+    pub error: Option<str>,
+}
+
+fn valid_dest_method(m: str) -> bool {
+    m == "POST" || m == "PUT" || m == "PATCH"
+}
+
+fn valid_ssrf_policy(p: str) -> bool {
+    p == "public" || p == "private"
+}
+
+struct HeadersPack {
+    sealed: Option<Vec<u8>>,
+    names_json: str,
+}
+
+fn pack_headers(id: str, key: [u8], headers: Vec<HeaderInput>) -> Result<HeadersPack, str> needs { std.sys.Random } {
+    let pairs: Vec<HeaderPair> = []
+    let names: Vec<str> = []
+    for h in headers {
+        let name: str = h.name.trim().clone()
+        let value: str = h.value.clone()
+        if !http.is_valid_header(name.clone(), value.clone()) {
+            return .Err("Header names and values must be valid HTTP header text.")
+        }
+        pairs.push(HeaderPair { name: name.clone(), value })
+        names.push(name)
+    }
+    let names_json: str = std.json.encode<Vec<str>>(names)
+    if pairs.len() == 0 {
+        return .Ok(HeadersPack { sealed: .None, names_json })
+    }
+    let raw: str = std.json.encode<Vec<HeaderPair>>(pairs)
+    try {
+        let sealed: Vec<u8> = seal_str(key, destination_headers_aad(id), raw)?
+        .Ok(HeadersPack { sealed: .Some(sealed), names_json })
+    } catch {
+        std.os.Errno { .. }
+        | std.crypto.AeadError.BadTag
+        | std.crypto.AeadError.InvalidKeyLength
+        | std.crypto.AeadError.InvalidNonceLength
+        | std.crypto.AeadError.InputTooLong => .Err("Extra headers could not be encrypted."),
+    }
+}
+
+pub fn destinations_list() -> http.Response needs { sql.Db } fails { sql.Error } {
+    let rows: Vec<DestinationRow> = sql"SELECT * FROM destinations WHERE deleted_at_ms IS NULL ORDER BY created_at_ms DESC".query_as<DestinationRow>()?
+    let views: Vec<DestinationView> = []
+    for row in rows {
+        views.push(destination_view(row))
+    }
+    api_ok(200, DestinationListResponse { data: views })
+}
+
+pub fn destinations_get(id: str) -> http.Response needs { sql.Db } fails { sql.Error } {
+    let .Some(row) = destination_by_id(id)? else { return api_error(404, "not_found", "Destination not found.") }
+    api_ok(200, DestinationEnvelope { destination: destination_view(row) })
+}
+
+pub fn destinations_create(req: http.Request, ctx: AuthCtx, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error, std.os.Errno, std.crypto.AeadError } {
+    let body: DestinationCreateReq = std.json.decode_bytes<DestinationCreateReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with a name and URL.") }
+    let name: str = body.name.trim().clone()
+    if name.len() < 1 || name.len() > 80 { return api_error(400, "invalid_name", "Name must be 1-80 characters.") }
+    let method: str = body.method ?? "POST"
+    if !valid_dest_method(method.clone()) { return api_error(400, "invalid_method", "Method must be POST, PUT, or PATCH.") }
+    let ssrf: str = body.ssrf_policy ?? "public"
+    if !valid_ssrf_policy(ssrf.clone()) { return api_error(400, "invalid_policy", "SSRF policy must be public or private.") }
+    let allow_http: bool = body.allow_http ?? false
+    let url: str = body.url.trim().clone()
+    let settings: Settings = load_settings()?
+    if validate_destination_url(url.clone(), ssrf.clone(), allow_http || settings.allow_http_destinations) is .Some(msg) {
+        return api_error(400, "invalid_url", msg)
+    }
+    if body.timeout_ms is .Some(t) {
+        if t < 1000 || t > 60_000 { return api_error(400, "invalid_timeout", "Timeout must be 1-60 s.") }
+    }
+    let id: str = new_id("dst")?
+    let now: i64 = now_ms()
+    let headers_pack: HeadersPack = if body.headers is .Some(hs) {
+        match pack_headers(id.clone(), state.master_key.view_of(), hs) {
+            .Ok(p) => p,
+            .Err(msg) => return api_error(400, "invalid_headers", msg),
+        }
+    } else {
+        HeadersPack { sealed: .None, names_json: "[]" }
+    }
+    let secret_opt: Option<str> = if body.signing_secret is .Some(s) && s.len() > 0 {
+        if s.len() < 8 { return api_error(400, "invalid_secret", "Signing secret must be at least 8 characters.") }
+        .Some(s)
+    } else if settings.require_signing_secret {
+        .Some(generated_secret("whsec")?)
+    } else {
+        .None
+    }
+    let sealed_secret: Option<Vec<u8>> = if secret_opt is .Some(s) {
+        .Some(seal_str(state.master_key.view_of(), destination_secret_aad(id.clone()), s.clone())?)
+    } else {
+        .None
+    }
+    let hint: Option<str> = if secret_opt is .Some(s) {
+        .Some(hint_of(s.clone()))
+    } else {
+        .None
+    }
+    let paused_now: bool = body.paused ?? false
+    let paused_at: Option<i64> = if paused_now { .Some(now) } else { .None }
+    let sealed_val: sql.Val = opt_bytes(sealed_secret)
+    let hint_val: sql.Val = opt_text(hint)
+    let timeout_val: sql.Val = opt_int(body.timeout_ms)
+    let paused_val: sql.Val = opt_int(paused_at)
+    let headers_val: sql.Val = opt_bytes(headers_pack.sealed)
+    let names_json: str = headers_pack.names_json.clone()
+    let _ = sql"INSERT INTO destinations(id, name, url, method, signing_secret_sealed, signing_secret_hint, extra_headers_sealed, extra_header_names_json, timeout_ms, ssrf_policy, allow_http, paused_at_ms, created_at_ms, updated_at_ms) VALUES(${id}, ${name}, ${url}, ${method}, ${sealed_val}, ${hint_val}, ${headers_val}, ${names_json}, ${timeout_val}, ${ssrf}, ${allow_http}, ${paused_val}, ${now}, ${now})".exec()?
+    let row: DestinationRow = sql.query_one<DestinationRow>("SELECT * FROM destinations WHERE id = ?", [sql.text(id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "destination.create", "destination", id, "{}")
+    api_ok(201, DestinationWithSecret { destination: destination_view(row), signing_secret: secret_opt })
+}
+
+pub fn destinations_patch(req: http.Request, ctx: AuthCtx, state: AppState, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error, std.os.Errno, std.crypto.AeadError } {
+    let .Some(row) = destination_by_id(id.clone())? else { return api_error(404, "not_found", "Destination not found.") }
+    let body: DestinationPatchReq = std.json.decode_bytes<DestinationPatchReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected a JSON patch object.") }
+    let now: i64 = now_ms()
+    let settings: Settings = load_settings()?
+    let eff_url: str = if body.url is .Some(v) { v.trim().clone() } else { row.url.clone() }
+    let eff_ssrf: str = if body.ssrf_policy is .Some(v) { v.trim().clone() } else { row.ssrf_policy.clone() }
+    let eff_allow: bool = if body.allow_http is .Some(v) { v } else { row.allow_http }
+    if !valid_ssrf_policy(eff_ssrf.clone()) { return api_error(400, "invalid_policy", "SSRF policy must be public or private.") }
+    if validate_destination_url(eff_url.clone(), eff_ssrf.clone(), eff_allow || settings.allow_http_destinations) is .Some(msg) {
+        return api_error(400, "invalid_url", msg)
+    }
+    if body.name is .Some(v) {
+        let nm: str = v.trim().clone()
+        if nm.len() < 1 || nm.len() > 80 { return api_error(400, "invalid_name", "Name must be 1-80 characters.") }
+        let _ = sql"UPDATE destinations SET name = ${nm}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    }
+    if body.url is .Some(_) {
+        let _ = sql"UPDATE destinations SET url = ${eff_url}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    }
+    if body.method is .Some(v) {
+        let m: str = v.trim().clone()
+        if !valid_dest_method(m.clone()) { return api_error(400, "invalid_method", "Method must be POST, PUT, or PATCH.") }
+        let _ = sql"UPDATE destinations SET method = ${m}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    }
+    if body.ssrf_policy is .Some(_) {
+        let _ = sql"UPDATE destinations SET ssrf_policy = ${eff_ssrf}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    }
+    if body.allow_http is .Some(_) {
+        let _ = sql"UPDATE destinations SET allow_http = ${eff_allow}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    }
+    if body.timeout_ms is .Some(t) {
+        if t < 1000 || t > 60_000 { return api_error(400, "invalid_timeout", "Timeout must be 1-60 s.") }
+        let _ = sql"UPDATE destinations SET timeout_ms = ${t}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    }
+    if body.headers is .Some(hs) {
+        let pack: HeadersPack = match pack_headers(id.clone(), state.master_key.view_of(), hs) {
+            .Ok(p) => p,
+            .Err(msg) => return api_error(400, "invalid_headers", msg),
+        }
+        let sealed_val: sql.Val = opt_bytes(pack.sealed)
+        let names: str = pack.names_json.clone()
+        let _ = sql"UPDATE destinations SET extra_headers_sealed = ${sealed_val}, extra_header_names_json = ${names}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    }
+    if body.paused is .Some(v) {
+        if v {
+            let _ = sql"UPDATE destinations SET paused_at_ms = COALESCE(paused_at_ms, ${now}), updated_at_ms = ${now} WHERE id = ${id}".exec()?
+        } else {
+            let _ = sql"UPDATE destinations SET paused_at_ms = NULL, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+        }
+    }
+    let fresh: DestinationRow = sql.query_one<DestinationRow>("SELECT * FROM destinations WHERE id = ?", [sql.text(id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "destination.update", "destination", id, "{}")
+    api_ok(200, DestinationEnvelope { destination: destination_view(fresh) })
+}
+
+pub fn destinations_delete(ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
+    let .Some(_row) = destination_by_id(id.clone())? else { return api_error(404, "not_found", "Destination not found.") }
+    let refs: i64 = sql.scalar<i64>("SELECT count(*) FROM route_destinations rd JOIN routes r ON r.id = rd.route_id WHERE rd.destination_id = ? AND r.deleted_at_ms IS NULL", [sql.text(id.clone())])?
+    if refs > 0 { return api_error(409, "destination_in_use", "This destination is still used by a route. Remove it from routes first.") }
+    let now: i64 = now_ms()
+    let _ = sql"UPDATE destinations SET deleted_at_ms = ${now}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    let _ = sql.exec("UPDATE deliveries SET status = 'dead', dead_reason = 'destination_deleted', dead_at_ms = ?, next_attempt_at_ms = NULL, claim_token = NULL, lease_expires_at_ms = NULL, updated_at_ms = ? WHERE destination_id = ? AND status IN ('queued','retrying','attempting')", [sql.int(now), sql.int(now), sql.text(id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "destination.delete", "destination", id, "{}")
+    no_content()
+}
+
+pub fn destinations_rotate_secret(req: http.Request, ctx: AuthCtx, state: AppState, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error, std.os.Errno, std.crypto.AeadError } {
+    let .Some(row) = destination_by_id(id.clone())? else { return api_error(404, "not_found", "Destination not found.") }
+    let body: DestinationRotateReq = std.json.decode_bytes<DestinationRotateReq>(req.body_bytes()) ?? DestinationRotateReq {}
+    let secret: str = if body.signing_secret is .Some(s) && s.len() > 0 {
+        if s.len() < 8 { return api_error(400, "invalid_secret", "Signing secret must be at least 8 characters.") }
+        s
+    } else {
+        generated_secret("whsec")?
+    }
+    let now: i64 = now_ms()
+    let grace_min: i64 = load_settings()?.rotation_grace_minutes
+    let prev_until: Option<i64> = if grace_min > 0 && row.signing_secret_sealed is .Some(_) { .Some(now + grace_min * 60_000) } else { .None }
+    let sealed: Vec<u8> = seal_str(state.master_key.view_of(), destination_secret_aad(id.clone()), secret.clone())?
+    let sealed_val: sql.Val = sql.bytes(sealed.view_of())
+    let prev_val: sql.Val = opt_bytes(row.signing_secret_sealed)
+    let prev_hint_val: sql.Val = opt_text(row.signing_secret_hint)
+    let prev_until_val: sql.Val = opt_int(prev_until)
+    let hint: str = hint_of(secret.clone())
+    let _ = sql"UPDATE destinations SET previous_signing_secret_sealed = ${prev_val}, previous_signing_secret_hint = ${prev_hint_val}, previous_signing_secret_until_ms = ${prev_until_val}, signing_secret_sealed = ${sealed_val}, signing_secret_hint = ${hint}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    let fresh: DestinationRow = sql.query_one<DestinationRow>("SELECT * FROM destinations WHERE id = ?", [sql.text(id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "destination.rotate_secret", "destination", id, "{}")
+    api_ok(200, DestinationWithSecret { destination: destination_view(fresh), signing_secret: .Some(secret) })
+}
+
+pub fn destinations_set_paused(ctx: AuthCtx, id: str, paused: bool) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
+    let .Some(_row) = destination_by_id(id.clone())? else { return api_error(404, "not_found", "Destination not found.") }
+    let now: i64 = now_ms()
+    if paused {
+        let _ = sql"UPDATE destinations SET paused_at_ms = COALESCE(paused_at_ms, ${now}), updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    } else {
+        let _ = sql"UPDATE destinations SET paused_at_ms = NULL, updated_at_ms = ${now} WHERE id = ${id}".exec()?
+    }
+    let fresh: DestinationRow = sql.query_one<DestinationRow>("SELECT * FROM destinations WHERE id = ?", [sql.text(id.clone())])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, if paused { "destination.pause" } else { "destination.resume" }, "destination", id, "{}")
+    api_ok(200, DestinationEnvelope { destination: destination_view(fresh) })
+}
+
+pub fn destinations_test(ctx: AuthCtx, state: AppState, id: str) -> http.Response needs { sql.Db, std.sys.Clock, http.Client, std.Log } fails { sql.Error } {
+    let .Some(row) = destination_by_id(id.clone())? else { return api_error(404, "not_found", "Destination not found.") }
+    let res: TestResult = test_destination_row(row, state.master_key.view_of())
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "destination.test", "destination", id, "{}")
+    api_ok(200, res)
+}

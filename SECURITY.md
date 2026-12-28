@@ -1,0 +1,37 @@
+# Security Policy
+
+Posthook is pre-alpha software provided as-is for self-hosting and evaluation. Blood and its
+`std.crypto`, `pkg/http` TLS, and related cryptography are unaudited. Do not expose the Posthook
+binary directly to the public internet.
+
+## Reporting a vulnerability
+
+Report suspected vulnerabilities privately through GitHub Security Advisories:
+https://github.com/Harsh-2002/Posthook/security/advisories/new
+
+Please do not open a public issue for security problems. Include reproduction steps, the affected
+version or commit, and the likely impact where possible. This is a volunteer project, so responses
+may take time.
+
+## Deployment requirements
+
+- **Reverse proxy required:** terminate TLS at a reverse proxy (for example Caddy or nginx), keep
+  Posthook on a private interface or loopback, set `POSTHOOK_BASE_URL` to the external HTTPS
+  origin, and restrict access to trusted operators.
+- **Secrets and backups:** endpoint and destination secrets plus extra headers are sealed with
+  AES-256-GCM using a master key stored next to the database (`<db>.master.key`). Back up the
+  master key separately from the database. Losing it makes stored secrets unrecoverable.
+- **Single node:** run one Posthook process per SQLite database behind a process supervisor.
+- **Destination SSRF:** destination URLs are validated on save, but DNS names are resolved by the
+  outbound HTTP client and are not pinned or re-checked against private ranges. Treat destination
+  creation as an owner-only trusted action.
+
+## Public mode
+
+Setting `POSTHOOK_PUBLIC=1` (or `POSTHOOK_ACCESS=public`) disables authentication, first-run setup,
+CSRF checks, and API-key enforcement. Anyone who can reach the URL can read or change everything:
+endpoints, routes, destinations, API keys, settings, stored event payloads, replays, and outbound
+requests. Use public mode only on a trusted network or behind an authenticating reverse-proxy
+gate, and restart without the flag to return to private mode.
+
+See the README's "Security and limits" section for the full list of current limitations.

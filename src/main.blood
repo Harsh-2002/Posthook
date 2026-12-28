@@ -1,0 +1,226 @@
+namespace posthook
+
+@derive(std.Json)
+struct CspConfig {
+    pub csp: str,
+}
+
+fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) { v } else { fallback.clone() }
+}
+
+fn parse_ipv4_host(s: str) -> Option<u32> {
+    if s == "0.0.0.0" { return .Some(http.ANY_ADDR) }
+    if s == "127.0.0.1" { return .Some(http.LOOPBACK) }
+    let parts: Vec<str> = s.split(".")
+    if parts.len() != 4 { return .None }
+    let vals: [u32; 4] = [0u32; 4]
+    let i: u64 = 0
+    while i < 4 {
+        let v: u64 = std.num.parse_u64(parts[i].trim()) ?? return .None
+        if v > 255 { return .None }
+        vals[i] = v.to_u32()
+        i += 1
+    }
+    .Some((vals[0] << 24u32) | (vals[1] << 16u32) | (vals[2] << 8u32) | vals[3])
+}
+
+fn load_csp(web_dir: str) -> str needs { std.sys.Fs, std.Log } {
+    let path: str = "${web_dir}/csp-hashes.json"
+    let exists: bool = std.sys.Fs.exists(path.clone()) catch { std.sys.IoError { .. } => false }
+    if exists {
+        let text: str = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } | std.Malformed { .. } => { note_handled_error("csp read"); "" } }
+        if text.len() > 0 {
+            let cfg: CspConfig = std.json.decode<CspConfig>(text) catch { std.json.Bad { .. } => CspConfig { csp: "" } }
+            if cfg.csp.len() > 0 { return cfg.csp }
+        }
+    }
+    "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+}
+
+fn env_public_mode() -> bool needs { std.sys.Env } {
+    let raw: str = std.text.lower(env_or("POSTHOOK_ACCESS", "private"))
+    if raw == "public" { return true }
+    let flag: str = std.text.lower(env_or("POSTHOOK_PUBLIC", "0"))
+    flag == "1" || flag == "true" || flag == "yes" || flag == "on"
+}
+
+fn clone_state(state: AppState) -> AppState {
+    AppState {
+        version: state.version.clone(),
+        setup_token: state.setup_token.clone(),
+        master_key: state.master_key.clone(),
+        web_dir: state.web_dir.clone(),
+        db_path: state.db_path.clone(),
+        csp: state.csp.clone(),
+        public_mode: state.public_mode,
+    }
+}
+
+fn run_server(state: AppState, addr: u32, port: u16, worker_count: u64) -> u8 needs { sql.Db, std.sys.Net, std.sys.Signals, std.sys.Clock, std.sys.Random, std.sys.Fs, std.tasks.Tasks, std.sys.Dns, std.sys.Poll, std.sys.TlsRoots, std.sys.Stdio, std.Log } fails { std.sys.IoError } {
+    let client_cfg: http.ClientReactorConfig = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
+    let stop: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic<u64>(0)
+    let keyring: std.sync.Shared<std.sync.Mutex<Vec<u8>>> = std.sync.Shared.new_mutex(state.master_key.clone())
+    defer std.sync.Shared.release_atomic(move stop)
+    defer std.sync.Shared.release_mutex(move keyring)
+    let hub_cfg: http.SseHubConfig = http.SseHubConfig { max_pending_per_conn: 512u64, max_topics: 8u64, max_topics_per_conn: 4u64 }
+    provide { http.DnsLookup, http.Client.Reactor(client_cfg), http.SseHub.Memory(hub_cfg), http.Ticker.None, http.WorkerLane.None, http.PipeLane.None, Web(state) } {
+        let signals: std.sys.SignalWatcher = std.sys.Signals.open([.Int, .Term])?
+        defer signals.close() ?? ()
+        let server_cfg: http.ServerConfig = http.ServerConfig {
+            addr,
+            port,
+            config: http.Config { max_body: 10_485_760, idle_ms: 60_000, read_progress_ms: 15_000 },
+            drain_ms: 5_000,
+        }
+        let bound_pair = http.BoundServer.bind(server_cfg)?
+        let bound: http.BoundServer = bound_pair.0
+        let handle: http.ServerHandle = bound_pair.1
+        defer handle.release()
+        let code: u8 = scope {
+            let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for _i in 0..worker_count {
+                tasks.push_linear(fork {
+                    let handle: std.sync.Shared<std.sync.Atomic<u64>> = stop.share()
+                    let keys: std.sync.Shared<std.sync.Mutex<Vec<u8>>> = keyring.share()
+                    run_delivery_worker(move handle, move keys)
+                })
+            }
+            tasks.push_linear(fork {
+                let mhandle: std.sync.Shared<std.sync.Atomic<u64>> = stop.share()
+                run_maintenance(move mhandle)
+            })
+            let served: bool = try {
+                bound.run_on_signals(signals)?
+                true
+            } catch {
+                err => {
+                    let _ = err
+                    std.sys.Stdio.eprintln("posthook: HTTP server stopped with an error")
+                    false
+                }
+            }
+            std.sync.Shared.with(stop, { a => a.store(1, .Release) })
+            Vec.drain_with<std.tasks.Task<(), std.tasks.NoError>>(move tasks) { move t => t.join_ok() }
+            if served { 0u8 } else { 1u8 }
+        }
+        code
+    }
+}
+
+
+fn reset_password_cmd(db_path: str) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let code: u8 = try {
+        provide { sql.sqlite.Open(db_path.clone(), readers: 0, busy_ms: 5_000) } {
+            let _ = init_db()?
+            let username_arg: Option<str> = std.sys.Env.arg(1)
+            let user: Option<UserRow> = if username_arg is .Some(u) {
+                sql.query_opt<UserRow>("SELECT * FROM users WHERE username = ?", [sql.text(u)])?
+            } else {
+                sql.query_opt<UserRow>("SELECT * FROM users ORDER BY created_at_ms ASC LIMIT 1", [])?
+            }
+            if user is .Some(row) {
+                let raw: str = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+                let password: str = raw.trim().clone()
+                if password.len() < 12 {
+                    std.sys.Stdio.eprintln("posthook: new password must be at least 12 characters (read from stdin)")
+                    1u8
+                } else {
+                    let hash: str = hash_password(password)?
+                    let now: i64 = now_ms()
+                    let _ = sql.exec("UPDATE users SET password_hash = ?, updated_at_ms = ? WHERE id = ?", [sql.text(hash), sql.int(now), sql.text(row.id.clone())])?
+                    let _ = sql.exec("UPDATE sessions SET revoked_at_ms = ? WHERE user_id = ? AND revoked_at_ms IS NULL", [sql.int(now), sql.text(row.id.clone())])?
+                    std.sys.Stdio.eprintln("posthook: password updated for ${row.username}; existing sessions revoked")
+                    0u8
+                }
+            } else {
+                std.sys.Stdio.eprintln("posthook: no owner account exists yet")
+                1u8
+            }
+        }
+    } catch {
+        err => {
+            let _ = err
+            std.sys.Stdio.eprintln("posthook: reset-password failed")
+            1u8
+        }
+    }
+    code
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null } {
+        let cmd: str = std.sys.Env.arg(0) ?? ""
+        if cmd == "reset-password" {
+            let dbp: str = env_or("POSTHOOK_DB", "posthook.db")
+            std.sys.Stdio.eprintln("posthook: reading the new password from stdin; run: printf '%s\\n' 'new-password' | posthook reset-password [username]")
+            return reset_password_cmd(dbp)
+        }
+        if cmd == "--version" || cmd == "version" {
+            std.sys.Stdio.write_out("posthook ${VERSION}\n") ?? ()
+            return 0
+        }
+        let result: u8 = try {
+            let addr_text: str = env_or("POSTHOOK_ADDR", "127.0.0.1")
+            let addr: u32 = parse_ipv4_host(addr_text) ?? http.LOOPBACK
+            let port: u16 = (std.num.parse_u64(env_or("POSTHOOK_PORT", "8787")) ?? 8787).to_u16()
+            let db_path: str = env_or("POSTHOOK_DB", "posthook.db")
+            let web_dir: str = env_or("POSTHOOK_WEB_DIR", "ui/build")
+            let base_url_env: Option<str> = std.sys.Env.var("POSTHOOK_BASE_URL")
+            let setup_token: str = if std.sys.Env.var("POSTHOOK_SETUP_TOKEN") is .Some(t) {
+                t
+            } else {
+                random_b64(24)?
+            }
+            let master: MasterKey = load_master_key(db_path.clone())?
+            let csp: str = load_csp(web_dir.clone())
+            let public_mode: bool = env_public_mode()
+            let state: AppState = AppState {
+                version: VERSION.clone(),
+                setup_token: setup_token.clone(),
+                master_key: master.bytes,
+                web_dir,
+                db_path: db_path.clone(),
+                csp,
+                public_mode,
+            }
+            provide { sql.sqlite.Open(db_path.clone(), readers: 4, busy_ms: 5_000) } {
+                let _ = init_db()?
+                let existing_base: Option<str> = sql.scalar_opt<str>("SELECT value FROM settings WHERE key = 'base_url'", [])?
+                if existing_base is .None {
+                    let chosen: str = if base_url_env is .Some(u) { u.trim().clone() } else { "http://127.0.0.1:$port".clone() }
+                    put_setting("base_url", chosen, now_ms())?
+                }
+                if public_mode {
+                    std.sys.Stdio.eprintln("posthook: running in PUBLIC mode — authentication is disabled")
+                } else {
+                    let users: i64 = user_count()?
+                    if users == 0 {
+                        std.sys.Stdio.eprintln("posthook: first-run setup token: $setup_token")
+                    }
+                }
+                let settings: Settings = load_settings()?
+                let worker_count: u64 = if settings.concurrent_deliveries < 1 {
+                    1
+                } else if settings.concurrent_deliveries > 64 {
+                    64
+                } else {
+                    settings.concurrent_deliveries.to_u64()
+                }
+                recover_expired_leases(now_ms())?
+                let code: u8 = run_server(state, addr, port, worker_count)?
+                if code == 0 {
+                    std.sys.Stdio.eprintln("posthook: stopped cleanly")
+                }
+                code
+            }
+        } catch {
+            err => {
+                let _ = err
+                std.sys.Stdio.eprintln("posthook: startup failed")
+                1u8
+            }
+        }
+        result
+    }
+}

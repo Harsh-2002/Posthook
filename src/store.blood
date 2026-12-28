@@ -1,0 +1,159 @@
+namespace posthook
+
+pub fn endpoint_secret_aad(id: str) -> str {
+    "posthook:v1:endpoints:${id}:secret".clone()
+}
+
+pub fn destination_secret_aad(id: str) -> str {
+    "posthook:v1:destinations:${id}:signing_secret".clone()
+}
+
+pub fn destination_headers_aad(id: str) -> str {
+    "posthook:v1:destinations:${id}:headers".clone()
+}
+
+pub fn endpoint_by_id(id: str) -> Option<EndpointRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<EndpointRow>("SELECT * FROM endpoints WHERE id = ? AND deleted_at_ms IS NULL", [sql.text(id)])?
+}
+
+pub fn endpoint_by_slug(slug: str) -> Option<EndpointRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<EndpointRow>("SELECT * FROM endpoints WHERE slug = ? AND deleted_at_ms IS NULL", [sql.text(slug)])?
+}
+
+pub fn destination_by_id(id: str) -> Option<DestinationRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<DestinationRow>("SELECT * FROM destinations WHERE id = ? AND deleted_at_ms IS NULL", [sql.text(id)])?
+}
+
+pub fn route_by_id(id: str) -> Option<RouteRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<RouteRow>("SELECT * FROM routes WHERE id = ? AND deleted_at_ms IS NULL", [sql.text(id)])?
+}
+
+pub fn event_by_id(id: str) -> Option<EventRow> needs { sql.Db } fails { sql.Error } {
+    sql.query_opt<EventRow>("SELECT * FROM events WHERE id = ?", [sql.text(id)])?
+}
+
+pub fn event_body(event_id: str) -> Vec<u8> needs { sql.Db } fails { sql.Error } {
+    let row: Option<EventBodyRow> = sql.query_opt<EventBodyRow>("SELECT event_id, body FROM event_bodies WHERE event_id = ?", [sql.text(event_id)])?
+    if row is .Some(b) { b.body } else { Vec.new<u8>() }
+}
+
+pub fn user_count() -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.scalar<i64>("SELECT count(*) FROM users", [])?
+}
+
+pub fn open_endpoint_secret(row: EndpointRow, key: [u8]) -> Option<Vec<u8>> {
+    if row.secret_sealed is .Some(sealed) {
+        let plain: Vec<u8> = open_bytes(key, endpoint_secret_aad(row.id.clone()), sealed.view_of()) catch { std.crypto.AeadError.BadTag | std.crypto.AeadError.InvalidKeyLength | std.crypto.AeadError.InvalidNonceLength | std.crypto.AeadError.InputTooLong => return .None }
+        return .Some(plain)
+    }
+    .None
+}
+
+pub fn open_endpoint_old_secret(row: EndpointRow, key: [u8]) -> Option<Vec<u8>> {
+    if row.previous_secret_sealed is .Some(sealed) {
+        let plain: Vec<u8> = open_bytes(key, endpoint_secret_aad(row.id.clone()), sealed.view_of()) catch { std.crypto.AeadError.BadTag | std.crypto.AeadError.InvalidKeyLength | std.crypto.AeadError.InvalidNonceLength | std.crypto.AeadError.InputTooLong => return .None }
+        return .Some(plain)
+    }
+    .None
+}
+
+pub fn open_destination_secret(row: DestinationRow, key: [u8]) -> Option<Vec<u8>> {
+    if row.signing_secret_sealed is .Some(sealed) {
+        let plain: Vec<u8> = open_bytes(key, destination_secret_aad(row.id.clone()), sealed.view_of()) catch { std.crypto.AeadError.BadTag | std.crypto.AeadError.InvalidKeyLength | std.crypto.AeadError.InvalidNonceLength | std.crypto.AeadError.InputTooLong => return .None }
+        return .Some(plain)
+    }
+    .None
+}
+
+pub fn open_destination_headers(row: DestinationRow, key: [u8]) -> Vec<HeaderPair> {
+    let .Some(sealed) = row.extra_headers_sealed else { return [] }
+    let raw: str = open_str(key, destination_headers_aad(row.id.clone()), sealed.view_of()) catch { std.crypto.AeadError.BadTag | std.crypto.AeadError.InvalidKeyLength | std.crypto.AeadError.InvalidNonceLength | std.crypto.AeadError.InputTooLong | std.Malformed { .. } => return [] }
+    std.json.decode<Vec<HeaderPair>>(raw) catch { std.json.Bad { .. } => [] }
+}
+
+pub fn endpoint_view(row: EndpointRow, base_url: str) -> EndpointView needs { sql.Db } fails { sql.Error } {
+    let ev_count: i64 = sql.scalar<i64>("SELECT count(*) FROM events WHERE endpoint_id = ?", [sql.text(row.id.clone())])?
+    let r_count: i64 = sql.scalar<i64>("SELECT count(*) FROM routes WHERE endpoint_id = ? AND deleted_at_ms IS NULL", [sql.text(row.id.clone())])?
+    let paused: bool = row.paused_at_ms is .Some(_)
+    EndpointView {
+        id: row.id.clone(),
+        name: row.name.clone(),
+        slug: row.slug.clone(),
+        verification_preset: row.verification_preset.clone(),
+        secret_hint: row.secret_hint.clone(),
+        previous_secret_hint: row.previous_secret_hint.clone(),
+        previous_secret_until_ms: row.previous_secret_until_ms,
+        reject_invalid: row.reject_invalid,
+        replay_tolerance_s: row.replay_tolerance_s,
+        paused,
+        created_at_ms: row.created_at_ms,
+        updated_at_ms: row.updated_at_ms,
+        ingress_url: ingress_url(base_url, row.slug.clone()),
+        event_count: ev_count,
+        route_count: r_count,
+    }
+}
+
+pub fn destination_view(row: DestinationRow) -> DestinationView {
+    let names: Vec<str> = std.json.decode<Vec<str>>(row.extra_header_names_json.clone()) catch { std.json.Bad { .. } => [] }
+    let paused: bool = row.paused_at_ms is .Some(_)
+    DestinationView {
+        id: row.id.clone(),
+        name: row.name.clone(),
+        url: row.url.clone(),
+        method: row.method.clone(),
+        signing_secret_hint: row.signing_secret_hint.clone(),
+        previous_signing_secret_hint: row.previous_signing_secret_hint.clone(),
+        previous_signing_secret_until_ms: row.previous_signing_secret_until_ms,
+        extra_header_names: names,
+        timeout_ms: row.timeout_ms,
+        ssrf_policy: row.ssrf_policy.clone(),
+        allow_http: row.allow_http,
+        paused,
+        breaker_open_until_ms: row.breaker_open_until_ms,
+        created_at_ms: row.created_at_ms,
+        updated_at_ms: row.updated_at_ms,
+    }
+}
+
+pub fn route_destination_refs(route_id: str) -> Vec<DestinationRef> needs { sql.Db } fails { sql.Error } {
+    let rows: Vec<DestinationRef> = sql"SELECT d.id AS id, d.name AS name, d.url AS url FROM route_destinations rd JOIN destinations d ON d.id = rd.destination_id WHERE rd.route_id = $route_id AND d.deleted_at_ms IS NULL ORDER BY rd.position, d.name".query_as<DestinationRef>()?
+    rows
+}
+
+pub fn route_view(row: RouteRow) -> RouteView needs { sql.Db } fails { sql.Error } {
+    let filter: Option<Filter> = if row.filter_json is .Some(raw) {
+        if raw.trim().len() == 0 { .None } else { .Some(std.json.decode<Filter>(raw.clone()) catch { std.json.Bad { .. } => Filter {} }) }
+    } else { .None }
+    let dests: Vec<DestinationRef> = route_destination_refs(row.id.clone())?
+    let ids: Vec<str> = []
+    for d in dests {
+        ids.push(d.id.clone())
+    }
+    RouteView {
+        id: row.id.clone(),
+        endpoint_id: row.endpoint_id.clone(),
+        name: row.name.clone(),
+        enabled: row.enabled,
+        filter,
+        transform: row.transform.clone(),
+        destination_ids: ids,
+        destinations: dests,
+        created_at_ms: row.created_at_ms,
+        updated_at_ms: row.updated_at_ms,
+    }
+}
+
+pub fn api_key_view(row: ApiKeyRow) -> ApiKeyView {
+    let scopes: Vec<str> = std.json.decode<Vec<str>>(row.scopes.clone()) catch { std.json.Bad { .. } => [] }
+    ApiKeyView {
+        id: row.id.clone(),
+        name: row.name.clone(),
+        prefix: row.prefix.clone(),
+        scopes,
+        created_at_ms: row.created_at_ms,
+        last_used_at_ms: row.last_used_at_ms,
+        expires_at_ms: row.expires_at_ms,
+        revoked_at_ms: row.revoked_at_ms,
+    }
+}

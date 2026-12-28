@@ -1,0 +1,291 @@
+namespace posthook
+
+pub struct AppState {
+    pub version: str,
+    pub setup_token: str,
+    pub master_key: Vec<u8>,
+    pub web_dir: str,
+    pub db_path: str,
+    pub csp: str,
+    pub public_mode: bool,
+}
+
+@derive(std.Json)
+pub struct UserView {
+    pub id: str,
+    pub username: str,
+}
+
+@derive(std.Json)
+pub struct SessionResponse {
+    pub state: str,
+    pub user: Option<UserView> = .None,
+    pub csrf_token: Option<str> = .None,
+}
+
+@derive(Copy, Eq, Show)
+pub enum AuthKind {
+    Owner,
+    ApiKey,
+    Public,
+}
+
+pub struct AuthCtx {
+    pub kind: AuthKind,
+    pub actor_id: str,
+    pub username: str,
+    pub scopes: Vec<str>,
+    pub csrf_token: str,
+    pub session_id: str,
+}
+
+pub fn AuthCtx.can(ctx: AuthCtx, scope: str) -> bool {
+    if ctx.kind is .Owner || ctx.kind is .Public { return true }
+    ctx.scopes.contains(scope)
+}
+
+pub fn AuthCtx.is_owner(ctx: AuthCtx) -> bool {
+    ctx.kind is .Owner
+}
+
+pub fn AuthCtx.is_public(ctx: AuthCtx) -> bool {
+    ctx.kind is .Public
+}
+
+pub fn csrf_for_session_token(token: str) -> str {
+    sha256_hex_str("posthook-csrf:${token}")
+}
+
+pub fn authenticate(req: http.Request, state: AppState) -> Option<AuthCtx> needs { sql.Db, std.sys.Clock } {
+    if state.public_mode {
+        return .Some(AuthCtx {
+            kind: .Public,
+            actor_id: "public",
+            username: "public",
+            scopes: [],
+            csrf_token: "",
+            session_id: "",
+        })
+    }
+    if req.bearer() is .Some(token) {
+        if token.starts_with("phk_") {
+            let rest: str = token[4..token.len()].clone()
+            let us: u64 = rest.find("_") catch { std.NotFound {} => return .None }
+            if us == 0 || us + 1 >= rest.len() { return .None }
+            let prefix: str = rest[0..us].clone()
+            let secret: str = rest[us + 1..rest.len()].clone()
+            let row: Option<ApiKeyRow> = try {
+                sql.query_opt<ApiKeyRow>("SELECT * FROM api_keys WHERE prefix = ?", [sql.text(prefix)])?
+            } catch {
+                sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return .None,
+            }
+            let .Some(key) = row else { return .None }
+            if key.revoked_at_ms is .Some(_) { return .None }
+            let now: i64 = now_ms()
+            if key.expires_at_ms is .Some(exp) && exp <= now { return .None }
+            if !verify_token_hash(secret, key.token_hash) { return .None }
+            let scopes: Vec<str> = std.json.decode<Vec<str>>(key.scopes) catch { std.json.Bad { .. } => [] }
+            return .Some(AuthCtx {
+                kind: .ApiKey,
+                actor_id: key.id,
+                username: key.name,
+                scopes,
+                csrf_token: "",
+                session_id: "",
+            })
+        }
+        return .None
+    }
+    let .Some(token) = cookie_opt(req, "ph_session") else { return .None }
+    let token_hash: str = sha256_hex_str(token)
+    let row: Option<SessionRow> = try {
+        sql.query_opt<SessionRow>("SELECT * FROM sessions WHERE token_hash = ?", [sql.text(token_hash)])?
+    } catch {
+        sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return .None,
+    }
+    let .Some(session) = row else { return .None }
+    if session.revoked_at_ms is .Some(_) { return .None }
+    let now: i64 = now_ms()
+    if session.absolute_expires_at_ms <= now || session.idle_expires_at_ms <= now { return .None }
+    let user: Option<UserRow> = try {
+        sql.query_opt<UserRow>("SELECT * FROM users WHERE id = ?", [sql.text(session.user_id)])?
+    } catch {
+        sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return .None,
+    }
+    let .Some(u) = user else { return .None }
+    let csrf: str = csrf_for_session_token(token)
+    .Some(AuthCtx {
+        kind: .Owner,
+        actor_id: u.id,
+        username: u.username,
+        scopes: [],
+        csrf_token: csrf,
+        session_id: session.id,
+    })
+}
+
+pub fn csrf_ok(req: http.Request, ctx: AuthCtx, settings: Settings) -> bool {
+    if !ctx.is_owner() { return true }
+    let .Some(header) = req.header("x-posthook-csrf") else { return false }
+    if !ct_eq_str(header, ctx.csrf_token) { return false }
+    origin_allowed(req, settings.base_url)
+}
+
+pub struct CreatedSession {
+    pub id: str,
+    pub token: str,
+    pub csrf_token: str,
+}
+
+fn create_session(user_id: str) -> Option<CreatedSession> needs { sql.Db, std.sys.Random, std.sys.Clock, std.Log } {
+    try {
+        let now: i64 = now_ms()
+        let token: str = random_b64(32)?
+        let csrf: str = csrf_for_session_token(token)
+        let id: str = new_id("ses")?
+        let token_hash: str = sha256_hex_str(token)
+        let csrf_hash: str = sha256_hex_str(csrf)
+        let _ = sql.exec(
+            "INSERT INTO sessions(id, user_id, token_hash, csrf_hash, created_at_ms, last_seen_at_ms, idle_expires_at_ms, absolute_expires_at_ms, revoked_at_ms) VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+            [
+                sql.text(id),
+                sql.text(user_id),
+                sql.text(token_hash),
+                sql.text(csrf_hash),
+                sql.int(now),
+                sql.int(now),
+                sql.int(now + 7 * 24 * 3_600_000),
+                sql.int(now + 30 * 24 * 3_600_000),
+            ],
+        )?
+        .Some(CreatedSession { id, token, csrf_token: csrf })
+    } catch {
+        sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal | std.os.Errno { .. } => { note_handled_error("create session"); .None },
+    }
+}
+
+fn session_cookie(token: str, base_url: str, max_age_s: i64) -> str {
+    let secure: str = if std.text.lower(base_url).starts_with("https://") { "; Secure" } else { "" }
+    if max_age_s <= 0 {
+        "ph_session=$token; Path=/; HttpOnly; SameSite=Lax; Max-Age=0$secure"
+    } else {
+        "ph_session=$token; Path=/; HttpOnly; SameSite=Lax; Max-Age=$max_age_s$secure"
+    }
+}
+
+pub fn session_get(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    if state.public_mode {
+        return api_ok(200, SessionResponse { state: "public" })
+    }
+    let count: i64 = sql.scalar<i64>("SELECT count(*) FROM users", [])?
+    if count == 0 {
+        return api_ok(200, SessionResponse { state: "setup_required" })
+    }
+    if authenticate(req, state) is .Some(ctx) {
+        if ctx.is_owner() {
+            return api_ok(200, SessionResponse {
+                state: "signed_in",
+                user: .Some(UserView { id: ctx.actor_id, username: ctx.username }),
+                csrf_token: .Some(ctx.csrf_token),
+            })
+        }
+    }
+    api_ok(200, SessionResponse { state: "signed_out" })
+}
+
+@derive(std.Json)
+struct SetupRequest {
+    setup_token: str,
+    username: str,
+    password: str,
+}
+
+@derive(std.Json)
+struct LoginRequest {
+    username: str,
+    password: str,
+}
+
+@derive(std.Json)
+struct AuthResponse {
+    user: UserView,
+    csrf_token: str,
+}
+
+fn valid_username(u: str) -> bool {
+    if u.len() < 1 || u.len() > 64 { return false }
+    for i in 0..u.len() {
+        let b: u8 = u.byte(i)
+        let ok: bool = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+            || b == '.' || b == '_' || b == '-' || b == '@'
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn setup_post(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error } {
+    if state.public_mode {
+        return api_error(409, "setup_disabled", "This instance runs in public mode; setup is disabled.")
+    }
+    let count: i64 = sql.scalar<i64>("SELECT count(*) FROM users", [])?
+    if count > 0 { return api_error(409, "setup_closed", "This instance already has an owner.") }
+    let body: SetupRequest = std.json.decode_bytes<SetupRequest>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with setup_token, username, and password.") }
+    if !ct_eq_str(body.setup_token, state.setup_token) {
+        return api_error(401, "bad_setup_token", "The setup token is not correct.")
+    }
+    let username: str = body.username.trim().clone()
+    if !valid_username(username) { return api_error(400, "invalid_username", "Use 1–64 letters, digits, or . _ - @.") }
+    if body.password.len() < 12 { return api_error(400, "weak_password", "Password must be at least 12 characters.") }
+    let ph_opt: Option<str> = hash_password_best(body.password)
+    let .Some(password_hash) = ph_opt else { return api_error(500, "hash_failed", "Could not hash the password.") }
+    let now: i64 = now_ms()
+    let user_id: str = new_id("usr") catch { std.os.Errno { .. } => return api_error(500, "random_failed", "Could not create owner.") }
+    let _ = sql.exec(
+        "INSERT INTO users(id, username, password_hash, created_at_ms, updated_at_ms) VALUES(?, ?, ?, ?, ?)",
+        [sql.text(user_id), sql.text(username), sql.text(password_hash), sql.int(now), sql.int(now)],
+    ) catch {
+        sql.Error.UniqueViolation => return api_error(409, "setup_closed", "This instance already has an owner."),
+        sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return api_error(500, "internal_error", "Could not create owner."),
+    }
+    let created_opt: Option<CreatedSession> = create_session(user_id)
+    let .Some(created) = created_opt else { return api_error(500, "internal_error", "Could not create session.") }
+    let settings: Settings = load_settings()?
+    audit_best_effort("owner", user_id, "setup", "user", user_id, "{}")
+    let resp = api_ok(200, AuthResponse { user: UserView { id: user_id, username }, csrf_token: created.csrf_token })
+    resp.with_header("Set-Cookie", session_cookie(created.token, settings.base_url, 30 * 24 * 3600))
+}
+
+pub fn login_post(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error } {
+    if state.public_mode {
+        return api_error(403, "auth_disabled", "Authentication is disabled in public mode.")
+    }
+    let body: LoginRequest = std.json.decode_bytes<LoginRequest>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with username and password.") }
+    let username: str = req_trim(body.username)
+    let user: Option<UserRow> = sql.query_opt<UserRow>("SELECT * FROM users WHERE username = ?", [sql.text(username)])?
+    let .Some(u) = user else { return api_error(401, "invalid_credentials", "Username or password is incorrect.") }
+    if !verify_password(body.password, u.password_hash) {
+        return api_error(401, "invalid_credentials", "Username or password is incorrect.")
+    }
+    let created_opt: Option<CreatedSession> = create_session(u.id)
+    let .Some(created) = created_opt else { return api_error(500, "internal_error", "Could not create session.") }
+    let settings: Settings = load_settings()?
+    audit_best_effort("owner", u.id, "login", "session", created.id, "{}")
+    let resp = api_ok(200, AuthResponse { user: UserView { id: u.id, username: u.username }, csrf_token: created.csrf_token })
+    resp.with_header("Set-Cookie", session_cookie(created.token, settings.base_url, 30 * 24 * 3600))
+}
+
+fn req_trim(s: str) -> str {
+    s.trim().clone()
+}
+
+pub fn logout_delete(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+    if authenticate(req, state) is .Some(ctx) {
+        if ctx.is_owner() && ctx.session_id.len() > 0 {
+            let now: i64 = now_ms()
+            let _ = sql.exec("UPDATE sessions SET revoked_at_ms = ? WHERE id = ?", [sql.int(now), sql.text(ctx.session_id)])?
+        }
+    }
+    let settings: Settings = load_settings()?
+    let resp = no_content()
+    resp.with_header("Set-Cookie", session_cookie("", settings.base_url, 0))
+}
