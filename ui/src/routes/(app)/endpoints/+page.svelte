@@ -5,7 +5,7 @@
 	import { formatNumber, presetLabel } from '#lib/format.ts';
 	import { watchStream } from '#lib/stores/stream.svelte.ts';
 	import { toasts } from '#lib/stores/toasts.svelte.ts';
-	import type { Endpoint, Settings } from '#lib/types.ts';
+	import type { Endpoint } from '#lib/types.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import CopyButton from '#lib/components/CopyButton.svelte';
@@ -19,7 +19,6 @@
 	setTitle('Endpoints');
 
 	let endpoints = $state.raw<Endpoint[]>([]);
-	let settings = $state.raw<Settings | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let createOpen = $state(false);
@@ -30,13 +29,9 @@
 	async function load(showSkeleton: boolean) {
 		if (showSkeleton) loading = true;
 		try {
-			const [eps, setRes] = await Promise.all([
-				api.endpoints.list(),
-				settings ? Promise.resolve(settings) : api.settings.get()
-			]);
+			const eps = await api.endpoints.list();
 			if (!mounted) return;
 			endpoints = eps.data;
-			settings = setRes;
 			error = null;
 			loaded = true;
 		} catch (err) {
@@ -211,7 +206,6 @@
 
 <CreateEndpointDialog
 	bind:open={createOpen}
-	{settings}
 	onclose={() => (createOpen = false)}
 	oncreated={onCreated}
 />

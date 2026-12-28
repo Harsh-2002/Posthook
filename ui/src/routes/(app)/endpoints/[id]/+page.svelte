@@ -13,7 +13,7 @@
 		Settings,
 		VerificationPreset
 	} from '#lib/types.ts';
-	import { suggestSlug, validateFilter, validateInt, validateSlug } from '#lib/validation.ts';
+	import { validateFilter, validateInt } from '#lib/validation.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -54,11 +54,10 @@
 	// Edit dialog
 	let editOpen = $state(false);
 	let editName = $state('');
-	let editSlug = $state('');
 	let editPreset = $state<VerificationPreset>('posthook');
 	let editReject = $state(false);
 	let editTolerance = $state('300');
-	let editErrors = $state<{ name?: string; slug?: string; tolerance?: string }>({});
+	let editErrors = $state<{ name?: string; tolerance?: string }>({});
 	let editError = $state<string | null>(null);
 	let editBusy = $state(false);
 
@@ -169,7 +168,6 @@
 	function openEdit() {
 		if (!endpoint) return;
 		editName = endpoint.name;
-		editSlug = endpoint.slug;
 		editPreset = endpoint.verification_preset;
 		editReject = endpoint.reject_invalid;
 		editTolerance = String(endpoint.replay_tolerance_s);
@@ -178,25 +176,23 @@
 		editOpen = true;
 	}
 
-	function regenerateSlug() {
-		editSlug = suggestSlug(editName || endpoint?.name || 'endpoint');
-		editErrors.slug = undefined;
+	function openDelete() {
+		deleteError = null;
+		deleteOpen = true;
 	}
 
 	async function saveEdit() {
 		if (!endpoint || editBusy) return;
 		const errs: typeof editErrors = {};
 		if (!editName.trim()) errs.name = 'Enter a name for the endpoint.';
-		errs.slug = validateSlug(editSlug) ?? undefined;
 		errs.tolerance = validateInt(editTolerance, 0, 86400, 'Replay tolerance') ?? undefined;
 		editErrors = errs;
-		if (errs.name || errs.slug || errs.tolerance) return;
+		if (errs.name || errs.tolerance) return;
 		editBusy = true;
 		editError = null;
 		try {
 			const res = await api.endpoints.update(endpoint.id, {
 				name: editName.trim(),
-				slug: editSlug.trim(),
 				verification_preset: editPreset,
 				reject_invalid: editReject,
 				replay_tolerance_s: Number(editTolerance)
@@ -207,11 +203,7 @@
 			statusMessage = 'Endpoint saved.';
 			refreshAll();
 		} catch (err) {
-			if (err instanceof ApiError && err.isConflict) {
-				editErrors = { ...editErrors, slug: 'That URL is already used. Choose another.' };
-			} else {
-				editError = errorMessage(err);
-			}
+			editError = errorMessage(err);
 		} finally {
 			editBusy = false;
 		}
@@ -309,7 +301,7 @@
 		deleteBusy = true;
 		deleteError = null;
 		try {
-			await api.endpoints.remove(endpoint.id, endpoint.slug);
+			await api.endpoints.remove(endpoint.id);
 			deleteOpen = false;
 			toasts.success(`Endpoint “${endpoint.name}” deleted.`);
 			await goto('/endpoints', { replace: true });
@@ -519,6 +511,9 @@
 					<Button variant="secondary" busy={pauseBusy} onclick={togglePause}>
 						<Icon name={endpoint?.paused ? 'play' : 'pause'} size={16} />
 						{endpoint?.paused ? 'Resume' : 'Pause'}
+					</Button>
+					<Button variant="quiet-danger" onclick={openDelete}>
+						<Icon name="trash" size={16} /> Delete
 					</Button>
 				{/snippet}
 			</PageHeader>
@@ -848,7 +843,7 @@
 	<Dialog
 		bind:open={editOpen}
 		title="Edit endpoint"
-		description="Update identity, ingress URL, and request verification."
+		description="Update the endpoint name and request verification."
 		size="lg"
 		busy={editBusy}
 		onclose={() => (editOpen = false)}
@@ -867,35 +862,6 @@
 				error={editErrors.name}
 				oninput={() => (editErrors.name = undefined)}
 			/>
-			<Field
-				label="Ingress URL"
-				for="edit-slug"
-				hint="Anyone with this URL can send events unless request verification rejects them."
-				error={editErrors.slug ?? null}
-			>
-				<div class="slug-field">
-					<div class="input-group slug-group">
-						<div class="input-affix grow">
-							<span class="affix affix-prefix">{settings?.base_url ?? ''}/in/</span>
-							<input
-								id="edit-slug"
-								class="input input-mono has-prefix"
-								autocomplete="off"
-								spellcheck="false"
-								bind:value={editSlug}
-								oninput={() => (editErrors.slug = undefined)}
-								aria-invalid={editErrors.slug ? 'true' : undefined}
-							/>
-						</div>
-						<Button variant="secondary" onclick={regenerateSlug}>New URL</Button>
-					</div>
-				</div>
-			</Field>
-			{#if editSlug !== endpoint.slug}
-				<Alert tone="warning">
-					Changing the URL breaks the old one immediately. Update your sender after saving.
-				</Alert>
-			{/if}
 		</section>
 
 		<section class="stack">
@@ -958,29 +924,6 @@
 			/>
 		</section>
 
-		<section class="stack danger-zone">
-			<div class="form-section-head">
-				<h3 class="section-title">Danger zone</h3>
-			</div>
-			<p class="small muted">
-				Deleting this endpoint removes its {pluralize(endpoint.route_count, 'route')} and
-				{pluralize(endpoint.event_count, 'event')}. The ingress URL stops working immediately.
-			</p>
-			<div class="form-actions">
-				<Button
-					variant="quiet-danger"
-					size="sm"
-					onclick={() => {
-						editOpen = false;
-						deleteError = null;
-						deleteOpen = true;
-					}}
-				>
-					<Icon name="trash" size={14} /> Delete endpoint…
-				</Button>
-			</div>
-		</section>
-
 		{#snippet footer()}
 			<Button variant="secondary" onclick={() => (editOpen = false)} disabled={editBusy}>
 				Cancel
@@ -1016,11 +959,9 @@
 	<ConfirmDialog
 		bind:open={deleteOpen}
 		title={`Delete endpoint “${endpoint.name}”?`}
-		body={`This deletes the endpoint, its ${pluralize(endpoint.route_count, 'route')}, ${pluralize(endpoint.event_count, 'event')} and their deliveries. The ingress URL stops working immediately. This can't be undone.`}
+		body={`This permanently deletes the endpoint, its ${pluralize(endpoint.route_count, 'route')}, ${pluralize(endpoint.event_count, 'event')} and their deliveries. The ingress URL stops working immediately. This can't be undone.`}
 		confirmLabel="Delete endpoint"
 		busyLabel="Deleting…"
-		typedTarget={endpoint.slug}
-		typedLabel="Type {endpoint.slug} to confirm"
 		busy={deleteBusy}
 		error={deleteError}
 		onclose={() => (deleteOpen = false)}

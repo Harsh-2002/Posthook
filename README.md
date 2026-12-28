@@ -15,10 +15,73 @@ everything from the operator console or API.
 This is a v0.1 single-owner MVP. Blood is pre-alpha and its crypto/TLS are unaudited; see
 [Security and limits](#security-and-limits).
 
-## Quick start
+![PostHook operator console showing the overview with demo webhook data](./docs/console.png)
 
-Requirements: Linux x86-64 (Haswell/Zen or newer) with Clang 16+ and `blood` 0.0.25 on `PATH`;
-Node.js 26+ with npm for building the console.
+## Install and deploy
+
+Build requirements: Linux x86-64 (Haswell/Zen or newer) with Clang 16+ and `blood` 0.0.25 on
+`PATH`; Node.js 26+ with npm for building the console.
+
+The install script builds the console and server, installs both, writes an environment file, and
+— when run as root on a systemd host — installs and starts a hardened `posthook.service`. Re-running
+it keeps your existing database, master key, and env file unless you pass `--force-env`.
+
+```sh
+# System service (root + systemd): installs to /usr/local, /etc/posthook, /var/lib/posthook
+sudo ./scripts/install.sh
+
+# Unprivileged local install: ~/.local/bin/ph, ~/.config/posthook, ~/.local/share/posthook
+./scripts/install.sh
+```
+
+Options: `--prefix DIR`, `--lib-dir DIR`, `--data-dir DIR`, `--config-dir DIR`, `--addr ADDR`,
+`--port PORT`, `--base-url URL`, `--user USER`, `--systemd` / `--no-systemd`, `--force-env`,
+`--skip-build`. Run `./scripts/install.sh --help` for details.
+
+A default root install creates:
+
+| Path | Purpose |
+| --- | --- |
+| `/usr/local/bin/ph` | Server and management CLI binary. |
+| `/usr/local/lib/posthook/ui/` | Built console assets (`POSTHOOK_WEB_DIR`). |
+| `/etc/posthook/posthook.env` | `POSTHOOK_*` environment file (mode `640`). |
+| `/var/lib/posthook/` | SQLite database + generated `<db>.master.key` (keep both backed up). |
+| `/etc/systemd/system/posthook.service` | Runs `ph serve` as the `posthook` system user. |
+
+Open the Base URL (default `http://127.0.0.1:8787`). On first start PostHook redirects to `/setup`
+to create the single owner account (password at least 12 characters); after that sign in at
+`/login`. Complete setup before exposing a private instance to an untrusted network.
+
+### Reverse proxy and TLS
+
+Terminate TLS in front of PostHook (Caddy example):
+
+```caddyfile
+hooks.example.com {
+	reverse_proxy 127.0.0.1:8787
+}
+```
+
+Set `POSTHOOK_BASE_URL=https://hooks.example.com` in `/etc/posthook/posthook.env`, then
+`sudo systemctl restart posthook`. Keep `POSTHOOK_ADDR=127.0.0.1` so the server is only reachable
+through the proxy. Back up the database (`posthook.db*`) and `posthook.db.master.key` separately;
+losing the master key makes stored endpoint/destination secrets unrecoverable.
+
+### Choose a mode
+
+Private mode is the default. Public mode is enabled by adding `POSTHOOK_PUBLIC=1` to the env file
+and restarting. Both modes have the same console, API, CLI, SSE stream, ingress, routes, deliveries,
+dead letters, settings, and API key features — **only the authentication layer differs**:
+
+| | Private (default) | Public (`POSTHOOK_PUBLIC=1`) |
+| --- | --- | --- |
+| Console, API, CLI, SSE, ingress | All features | All features |
+| Owner sign-up (`/setup`), sign-in (`/login`), sign-out | Required | Disabled; console opens directly |
+| CSRF + session cookie on browser mutations | Enforced | Not required |
+| API keys | Required for CLI/API access | Optional; no key needed |
+| Rate limits, validation, destinations, retries, dead letters | Same | Same |
+
+## Run from source
 
 ```sh
 # 1. Build the console
@@ -38,13 +101,10 @@ POSTHOOK_BASE_URL=http://127.0.0.1:8787 \
 ./ph
 ```
 
-Open the URL. On first start PostHook redirects to `/setup`, where you create the single owner
-account (username and a password of at least 12 characters). After that, sign in at `/login`.
-Then create an endpoint and send a request to its ingress URL. Complete first-run setup before
-exposing a private instance to an untrusted network.
-
-`blood run` works the same way (`POSTHOOK_*` env). Run `cd ui && npm run check && npm run test:unit`
-for frontend checks; `blood check`, `blood test`, `blood lint`, and `blood build` for the backend.
+Open the URL and finish first-run setup at `/setup`, then create an endpoint and send a request to
+its generated ingress URL. `blood run` works the same way (`POSTHOOK_*` env). Run
+`cd ui && npm run check && npm run test:unit` for frontend checks; `blood check`, `blood test`,
+`blood lint`, and `blood build` for the backend.
 
 ## Configuration
 
@@ -75,6 +135,7 @@ ph status
 ph overview
 ph endpoints create "Stripe production" --preset stripe
 ph endpoints list
+ph endpoints delete ep_...
 ph events --endpoint ep_...
 ph events get evt_...
 ph events replay evt_...
@@ -85,8 +146,8 @@ ph keys create "CI runner" --preset operator
 ph settings
 ph api GET /api/v1/overview
 
-# Send a test webhook to an ingress slug or full URL (development/testing)
-ph send my-endpoint --body '{"hello":"world"}' --header "X-Event: test"
+# Send a test webhook to an ingress path token or full URL (development/testing)
+ph send stripe-production-a1b2c3 --body '{"hello":"world"}' --header "X-Event: test"
 ```
 
 Output is JSON so it composes with shell tooling and `jq`. Global options: `--url` (overrides
@@ -96,17 +157,20 @@ Output is JSON so it composes with shell tooling and `jq`. Global options: `--ur
 ## What is implemented (v0.1)
 
 - **Access modes:** private (default) and public (`POSTHOOK_PUBLIC=1` or `POSTHOOK_ACCESS=public`).
-  Private mode has first-run owner sign-up, owner sign-in/out, Argon2id passwords, `HttpOnly; SameSite=Lax`
-  session cookie (`Secure` when Base URL is `https://`), CSRF token + Origin check for cookie
-  mutations, API keys (`phk_<prefix>_<secret>`) with `read`, `replay`, `manage`, `keys` scopes,
-  expiry and revocation. Public mode disables authentication entirely: the API is open, the console
-  opens straight to the overview, and `/setup`/`/login` redirect there. Tokens are stored hashed;
-  secrets are sealed with AES-256-GCM and only revealed once at creation/rotation.
-- **Endpoints:** create/list/get/patch/delete (typed slug confirmation), pause/resume, unique
-  `/in/{slug}` ingress URLs, request verification presets **PostHook**, **GitHub**, **Stripe** and
-  **none**, signing secret generation/rotation with previous-secret grace window, reject-invalid
-  toggle, synthetic test-event endpoint.
-- **Ingress:** any method accepted at `/in/{slug}`; exact raw bytes, headers, query, method and
+  Both expose the same features; only authentication differs. Private mode has first-run owner
+  sign-up, owner sign-in/out, Argon2id passwords, `HttpOnly; SameSite=Lax` session cookie (`Secure`
+  when Base URL is `https://`), CSRF token + Origin check for cookie mutations, API keys
+  (`phk_<prefix>_<secret>`) with `read`, `replay`, `manage`, `keys` scopes, expiry and revocation.
+  Public mode disables authentication entirely: the API is open, the console opens straight to the
+  overview, and `/setup`/`/login` redirect there. Tokens are stored hashed; secrets are sealed with
+  AES-256-GCM and only revealed once at creation/rotation.
+- **Endpoints:** create/list/get/patch/delete, pause/resume, unique auto-generated `/in/{path}`
+  ingress URLs (no slug to fill in), request verification presets **PostHook**, **GitHub**,
+  **Stripe** and **none**, signing secret generation/rotation with previous-secret grace window,
+  reject-invalid toggle, synthetic test-event endpoint. Deleting an endpoint permanently removes
+  its routes, events, deliveries, and attempts from the header Delete action with confirmation.
+- **Ingress:** any method accepted at the endpoint's generated ingress URL; exact raw bytes,
+  headers, query, method and
   content type stored; provider signatures verified in constant time before storage; GitHub
   (`X-GitHub-Delivery`/`X-GitHub-Event`) and Stripe (`id`/`type`) metadata extraction; idempotency
   via provider ID or `Idempotency-Key`/`X-Posthook-Idempotency-Key` with duplicate counter;

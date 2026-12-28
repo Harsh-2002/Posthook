@@ -1,47 +1,7 @@
 import type { ConditionField, ConditionOp, Filter, FilterCondition } from './types.ts';
 
-export const SLUG_RE = /^[a-z0-9-]{3,64}$/;
 export const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-
-export function randomSuffix(length = 6): string {
-	const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
-	const bytes = new Uint8Array(length);
-	crypto.getRandomValues(bytes);
-	let out = '';
-	for (const b of bytes) out += alphabet[b % alphabet.length];
-	return out;
-}
-
-export function slugify(name: string): string {
-	return name
-		.toLowerCase()
-		.trim()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 48)
-		.replace(/-+$/g, '');
-}
-
-export function suggestSlug(name: string): string {
-	const base = slugify(name) || 'endpoint';
-	const suffix = randomSuffix(6);
-	const trimmed = base.slice(0, 56).replace(/-+$/g, '');
-	return `${trimmed}-${suffix}`;
-}
-
-export function suggestEndpointName(): string {
-	return 'My first endpoint';
-}
-
-export function validateSlug(slug: string): string | null {
-	const value = slug.trim();
-	if (!value) return 'Enter an ingress URL slug.';
-	if (value.length < 3) return 'Slugs need at least 3 characters.';
-	if (value.length > 64) return 'Slugs can be at most 64 characters.';
-	if (!SLUG_RE.test(value)) return 'Use lowercase letters, numbers, and dashes only.';
-	return null;
-}
 
 export function validateUsername(username: string): string | null {
 	const value = username.trim();

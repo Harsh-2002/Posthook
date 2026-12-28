@@ -71,7 +71,6 @@ export interface Endpoint {
 
 export interface EndpointCreateInput {
 	name: string;
-	slug?: string;
 	verification_preset?: VerificationPreset;
 	secret?: string;
 	reject_invalid?: boolean;
@@ -79,7 +78,6 @@ export interface EndpointCreateInput {
 
 export interface EndpointUpdateInput {
 	name?: string;
-	slug?: string;
 	verification_preset?: VerificationPreset;
 	reject_invalid?: boolean;
 	replay_tolerance_s?: number;

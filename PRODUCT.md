@@ -106,8 +106,7 @@ One concept has one name everywhere: navigation, buttons, empty states, API fiel
 
 | Term | Meaning | Identity / notes |
 | --- | --- | --- |
-| **Endpoint** | An inbox with one ingress URL. Belongs to the instance. | `ep_…`; URL `{base_url}/in/{slug}`; slug is 3–64 chars `[a-z0-9-]`, auto-suggested with a 6-char random suffix. |
-| **Ingress URL** | The public URL that accepts any HTTP method for an endpoint. | `{base_url}/in/{slug}`. Anyone with it can send events unless request verification rejects invalid signatures. |
+| **Endpoint** | An inbox with one ingress URL. Belongs to the instance. | `ep_…`; URL `{base_url}/in/{generated-path}`; the path token is generated automatically from the name with a 6-char suffix and is unique per instance. | `{base_url}/in/{slug}`. Anyone with it can send events unless request verification rejects invalid signatures. |
 | **Event** | One HTTP request received by an endpoint (method, path, headers, query, body, signature state, size, source address). | `evt_…`; retained per **Event retention** (default 30 days). |
 | **Route** | A rule under one endpoint: filter → transform → one or more destinations. | `rt_…`; enabled routes whose filter matches all receive a copy. |
 | **Destination** | A reusable outbound target URL with its own signing secret, optional extra headers, and optional timeout override. | `dst_…`; referenced by routes; never owns events. |
@@ -185,7 +184,7 @@ One concept has one name everywhere: navigation, buttons, empty states, API fiel
 
 - First-run setup, sign-in/out, session expiry, single owner.
 - First-run onboarding: create the first endpoint, copy URL/curl, send a test event, watch it arrive.
-- Endpoints: list, create (one-time ingress URL + secret), rename/slug edit with warning, pause/resume, request verification (3 presets, secret generate/rotate/remove, reject-invalid toggle, grace window), typed-confirm delete.
+- Endpoints: list, create (one-time ingress URL + secret), rename, pause/resume, request verification (3 presets, secret generate/rotate/remove, reject-invalid toggle, grace window), typed-confirm delete.
 - Events: live tail, search, filters (method, signature, time range), load more, selection, bulk replay, signature status, replay per event.
 - Event inspector: pretty JSON with raw fallback, raw text, hex preview for binary, headers, query, fan-out results, copy (body, headers, query, cURL, JSON), download JSON/body, newer/older navigation.
 - Routes: per-endpoint list, create/edit/delete, enable toggle, filter builder (all/any conditions over method, path, header, query, JSON body field), transform (original body or JSON envelope), multi-destination fan-out, filter match preview against recent events.
@@ -261,7 +260,7 @@ Every settings section is its own form with **Save** and **Discard** controls, i
 - **Identity:** "Signal Ledger" — a daybook by light, an instrument rack by dark; Postmark vermilion accent; Barlow + IBM Plex Mono; small radii; crisp 100–220 ms state motion.
 - **States:** every screen defines loading (geometry-matched skeletons), refresh (content preserved), empty (first-use vs no-results), error (inline, actionable, retry), offline, unauthorized/expired, permission/not-found, success, busy, and destructive confirmation.
 - **Updates:** SSE updates prepend and flash new rows without shifting the viewport; no polling, no live/pause control, no "updated" clock. Reconnecting/offline is shown as a warning chip only.
-- **Destructive actions:** always name the exact object and consequence; delete endpoint requires typing its slug; revoke/rotate/delete confirmations use explicit verbs; never `window.confirm` or `alert`.
+- **Destructive actions:** always name the exact object and consequence; endpoint deletion is confirmed with its name, route/event counts and consequence; revoke/rotate/delete confirmations use explicit verbs; never `window.confirm` or `alert`.
 - **Secrets:** one-time reveal panels with copy; write-only fields never prefill; states are "Secret set ····1f9a" or "No signing secret".
 - **Accessibility:** WCAG 2.2 AA — semantic landmarks/headings, keyboard-first operation, visible focus, 44 px coarse targets, 16 px inputs on touch, reduced motion, forced colors, 320 px reflow, 200% zoom.
 - **Copy:** sentence case, plain verbs, no blame, no dead ends; see DESIGN.md §9 for concrete microcopy.

@@ -3,36 +3,18 @@ import { buildCurl, shellQuote } from './curl.ts';
 import {
 	filterSummary,
 	normalizeFilter,
-	slugify,
-	suggestSlug,
 	validateBaseUrl,
 	validateDestinationUrl,
 	validateFilter,
 	validateHeaderName,
 	validateInt,
 	validatePassword,
-	validateSlug,
 	validateUsername,
 	emptyCondition
 } from './validation.ts';
 import type { Filter } from './types.ts';
 
-describe('slug and account validation', () => {
-	it('validates slugs', () => {
-		expect(validateSlug('stripe-production-k7m2x9')).toBeNull();
-		expect(validateSlug('ab')).not.toBeNull();
-		expect(validateSlug('Has Spaces')).not.toBeNull();
-		expect(validateSlug('UPPER')).not.toBeNull();
-	});
-
-	it('suggests slugs with a 6-character suffix', () => {
-		const slug = suggestSlug('Stripe Production!');
-		expect(slug).toMatch(/^stripe-production-[a-z0-9]{6}$/);
-		expect(validateSlug(slug)).toBeNull();
-		expect(slugify('  Hello, World  ')).toBe('hello-world');
-		expect(suggestSlug('')).toMatch(/^endpoint-[a-z0-9]{6}$/);
-	});
-
+describe('account validation', () => {
 	it('validates usernames and passwords', () => {
 		expect(validateUsername('owner_1')).toBeNull();
 		expect(validateUsername('Owner')).not.toBeNull();

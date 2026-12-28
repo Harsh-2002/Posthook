@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { api, ApiError, errorMessage } from '../api/client.ts';
+	import { api, errorMessage } from '../api/client.ts';
 	import { presetLabel } from '../format.ts';
-	import type { Endpoint, Settings, VerificationPreset } from '../types.ts';
-	import { suggestSlug, validateSlug } from '../validation.ts';
+	import type { Endpoint, VerificationPreset } from '../types.ts';
 	import Alert from './Alert.svelte';
 	import Button from './Button.svelte';
 	import CopyButton from './CopyButton.svelte';
@@ -14,18 +13,14 @@
 
 	interface Props {
 		open: boolean;
-		settings?: Settings | null;
 		onclose: () => void;
 		oncreated: (endpoint: Endpoint, secret: string | null) => void;
 	}
-	let { open = $bindable(), settings = null, onclose, oncreated }: Props = $props();
+	let { open = $bindable(), onclose, oncreated }: Props = $props();
 
 	let name = $state('');
-	let slug = $state('');
-	let slugTouched = $state(false);
 	let preset = $state<VerificationPreset>('posthook');
 	let nameError = $state<string | null>(null);
-	let slugError = $state<string | null>(null);
 	let formError = $state<string | null>(null);
 	let busy = $state(false);
 	let created = $state<{ endpoint: Endpoint; secret: string | null } | null>(null);
@@ -33,11 +28,8 @@
 	$effect(() => {
 		if (open) {
 			name = '';
-			slug = suggestSlug('endpoint');
-			slugTouched = false;
 			preset = 'posthook';
 			nameError = null;
-			slugError = null;
 			formError = null;
 			busy = false;
 			created = null;
@@ -47,21 +39,13 @@
 	function onNameInput(value: string) {
 		name = value;
 		nameError = null;
-		if (!slugTouched) slug = suggestSlug(value || 'endpoint');
-	}
-
-	function newUrl() {
-		slug = suggestSlug(name || 'endpoint');
-		slugTouched = true;
-		slugError = null;
 	}
 
 	async function create() {
 		if (busy) return;
 		nameError = !name.trim() ? 'Enter a name for the endpoint.' : null;
-		slugError = validateSlug(slug);
-		if (nameError || slugError) {
-			document.getElementById(nameError ? 'new-ep-name' : 'new-ep-slug')?.focus();
+		if (nameError) {
+			document.getElementById('new-ep-name')?.focus();
 			return;
 		}
 		busy = true;
@@ -69,7 +53,6 @@
 		try {
 			const res = await api.endpoints.create({
 				name: name.trim(),
-				slug: slug.trim(),
 				verification_preset: preset
 			});
 			if (res.secret) {
@@ -79,12 +62,7 @@
 				oncreated(res.endpoint, null);
 			}
 		} catch (err) {
-			if (err instanceof ApiError && err.isConflict) {
-				slugError = 'That URL is already used. Choose another.';
-				document.getElementById('new-ep-slug')?.focus();
-			} else {
-				formError = errorMessage(err);
-			}
+			formError = errorMessage(err);
 		} finally {
 			busy = false;
 		}
@@ -153,33 +131,6 @@
 				}
 			}}
 		/>
-		<Field
-			label="Ingress URL"
-			for="new-ep-slug"
-			hint="Anyone with this URL can send events unless request verification rejects them."
-			error={slugError}
-		>
-			<div class="slug-field">
-				<div class="input-group slug-group">
-					<div class="input-affix grow">
-						<span class="affix affix-prefix">{settings?.base_url ?? ''}/in/</span>
-						<input
-							id="new-ep-slug"
-							class="input input-mono has-prefix"
-							autocomplete="off"
-							spellcheck="false"
-							bind:value={slug}
-							oninput={() => {
-								slugTouched = true;
-								slugError = null;
-							}}
-							aria-invalid={slugError ? 'true' : undefined}
-						/>
-					</div>
-					<Button variant="secondary" onclick={newUrl}>New URL</Button>
-				</div>
-			</div>
-		</Field>
 		<Field
 			label="Request verification"
 			for="new-ep-preset"

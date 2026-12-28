@@ -170,7 +170,6 @@ pub fn settings_patch(req: http.Request, ctx: AuthCtx) -> http.Response needs { 
 @derive(std.Json)
 pub struct EndpointCreateReq {
     pub name: str,
-    pub slug: Option<str> = .None,
     pub verification_preset: Option<str> = .None,
     pub secret: Option<str> = .None,
     pub reject_invalid: Option<bool> = .None,
@@ -179,16 +178,10 @@ pub struct EndpointCreateReq {
 @derive(std.Json)
 pub struct EndpointPatchReq {
     pub name: Option<str> = .None,
-    pub slug: Option<str> = .None,
     pub verification_preset: Option<str> = .None,
     pub reject_invalid: Option<bool> = .None,
     pub replay_tolerance_s: Option<i64> = .None,
     pub paused: Option<bool> = .None,
-}
-
-@derive(std.Json)
-pub struct EndpointDeleteReq {
-    pub confirm_slug: str,
 }
 
 @derive(std.Json)
@@ -209,17 +202,6 @@ pub struct TestEventResponse {
 @derive(std.Json)
 pub struct EndpointListResponse {
     pub data: Vec<EndpointView>,
-}
-
-fn valid_slug(s: str) -> bool {
-    if s.len() < 3 || s.len() > 64 { return false }
-    if s.byte(0) == '-' || s.byte(s.len() - 1) == '-' { return false }
-    for i in 0..s.len() {
-        let b: u8 = s.byte(i)
-        let ok: bool = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-'
-        if !ok { return false }
-    }
-    true
 }
 
 fn slugify_base(name: str) -> str {
@@ -284,14 +266,7 @@ pub fn endpoints_create(req: http.Request, ctx: AuthCtx, state: AppState) -> htt
     if preset != "posthook" && preset != "github" && preset != "stripe" && preset != "none" {
         return api_error(400, "invalid_preset", "Preset must be posthook, github, stripe, or none.")
     }
-    let slug: str = if body.slug is .Some(s) {
-        let v: str = std.text.lower(s.trim())
-        if !valid_slug(v) { return api_error(400, "invalid_slug", "Slug must be 3–64 lowercase letters, digits, or hyphens.") }
-        if slug_exists(v, "")? { return api_error(409, "slug_taken", "That slug is already in use.") }
-        v
-    } else {
-        generated_unique_slug(name)?
-    }
+    let slug: str = generated_unique_slug(name)?
     let id: str = new_id("ep")?
     let now: i64 = now_ms()
     let generated: bool = body.secret is .None || (body.secret is .Some(s) && s.len() == 0)
@@ -350,12 +325,6 @@ pub fn endpoints_patch(req: http.Request, ctx: AuthCtx, id: str) -> http.Respons
         if name.len() < 1 || name.len() > 80 { return api_error(400, "invalid_name", "Name must be 1–80 characters.") }
         let _ = sql.exec("UPDATE endpoints SET name = ?, updated_at_ms = ? WHERE id = ?", [sql.text(name), sql.int(now), sql.text(id.clone())])?
     }
-    if body.slug is .Some(v) {
-        let slug: str = std.text.lower(v.trim())
-        if !valid_slug(slug) { return api_error(400, "invalid_slug", "Slug must be 3–64 lowercase letters, digits, or hyphens.") }
-        if slug_exists(slug, id.clone())? { return api_error(409, "slug_taken", "That slug is already in use.") }
-        let _ = sql.exec("UPDATE endpoints SET slug = ?, updated_at_ms = ? WHERE id = ?", [sql.text(slug), sql.int(now), sql.text(id.clone())])?
-    }
     if body.verification_preset is .Some(p) {
         if p != "posthook" && p != "github" && p != "stripe" && p != "none" {
             return api_error(400, "invalid_preset", "Preset must be posthook, github, stripe, or none.")
@@ -381,13 +350,18 @@ pub fn endpoints_patch(req: http.Request, ctx: AuthCtx, id: str) -> http.Respons
     api_ok(200, EndpointEnvelope { endpoint: endpoint_view(fresh, load_settings()?.base_url)? })
 }
 
-pub fn endpoints_delete(req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
-    let .Some(row) = endpoint_by_id(id.clone())? else { return api_error(404, "not_found", "Endpoint not found.") }
-    let body: EndpointDeleteReq = std.json.decode_bytes<EndpointDeleteReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Type the endpoint slug to confirm deletion.") }
-    if body.confirm_slug != row.slug { return api_error(400, "slug_mismatch", "Confirmation does not match the endpoint slug.") }
-    let now: i64 = now_ms()
-    let _ = sql.exec("UPDATE endpoints SET deleted_at_ms = ?, updated_at_ms = ? WHERE id = ?", [sql.int(now), sql.int(now), sql.text(id.clone())])?
-    let _ = sql.exec("UPDATE deliveries SET status = 'dead', dead_reason = 'endpoint_deleted', dead_at_ms = ?, next_attempt_at_ms = NULL, claim_token = NULL, lease_expires_at_ms = NULL, updated_at_ms = ? WHERE route_id IN (SELECT id FROM routes WHERE endpoint_id = ?) AND status IN ('queued','retrying','attempting')", [sql.int(now), sql.int(now), sql.text(id.clone())])?
+pub fn endpoints_delete(_req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
+    let _ = endpoint_by_id(id.clone())? else { return api_error(404, "not_found", "Endpoint not found.") }
+    sql.tx_write(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"DELETE FROM attempts WHERE delivery_id IN (SELECT d.id FROM deliveries d WHERE d.event_id IN (SELECT ev.id FROM events ev WHERE ev.endpoint_id = ${id}) OR d.route_id IN (SELECT r.id FROM routes r WHERE r.endpoint_id = ${id}))")?
+        let _ = tx.exec(sql"DELETE FROM deliveries WHERE event_id IN (SELECT ev.id FROM events ev WHERE ev.endpoint_id = ${id}) OR route_id IN (SELECT r.id FROM routes r WHERE r.endpoint_id = ${id})")?
+        let _ = tx.exec(sql"DELETE FROM event_bodies WHERE event_id IN (SELECT ev.id FROM events ev WHERE ev.endpoint_id = ${id})")?
+        let _ = tx.exec(sql"DELETE FROM events WHERE endpoint_id = ${id}")?
+        let _ = tx.exec(sql"DELETE FROM route_destinations WHERE route_id IN (SELECT r.id FROM routes r WHERE r.endpoint_id = ${id})")?
+        let _ = tx.exec(sql"DELETE FROM routes WHERE endpoint_id = ${id}")?
+        let _ = tx.exec(sql"DELETE FROM endpoints WHERE id = ${id}")?
+        ()
+    })?
     audit_best_effort(actor_type_of(ctx), ctx.actor_id, "endpoint.delete", "endpoint", id, "{}")
     no_content()
 }

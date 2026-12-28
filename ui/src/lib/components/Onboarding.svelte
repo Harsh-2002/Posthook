@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { api, ApiError, errorMessage } from '../api/client.ts';
+	import { api, errorMessage } from '../api/client.ts';
 	import { shellQuote } from '../curl.ts';
 	import { presetLabel } from '../format.ts';
 	import { watchStream, type StreamEvent } from '../stores/stream.svelte.ts';
-	import type { Endpoint, EventSummary, Settings, VerificationPreset } from '../types.ts';
-	import { suggestSlug, validateSlug } from '../validation.ts';
+	import type { Endpoint, EventSummary, VerificationPreset } from '../types.ts';
 	import Alert from './Alert.svelte';
 	import Button from './Button.svelte';
 	import CopyButton from './CopyButton.svelte';
@@ -16,17 +15,9 @@
 	import TimeText from './TimeText.svelte';
 	import UrlText from './UrlText.svelte';
 
-	interface Props {
-		settings: Settings | null;
-	}
-	let { settings }: Props = $props();
-
 	let name = $state('');
-	let slug = $state(suggestSlug('endpoint'));
-	let slugTouched = $state(false);
 	let preset = $state<VerificationPreset>('posthook');
 	let nameError = $state<string | null>(null);
-	let slugError = $state<string | null>(null);
 	let createError = $state<string | null>(null);
 	let createBusy = $state(false);
 
@@ -46,21 +37,13 @@
 	function onNameInput(value: string) {
 		name = value;
 		nameError = null;
-		if (!slugTouched) slug = suggestSlug(value || 'endpoint');
-	}
-
-	function newUrl() {
-		slug = suggestSlug(name || 'endpoint');
-		slugTouched = true;
-		slugError = null;
 	}
 
 	async function createEndpoint() {
 		if (createBusy) return;
 		nameError = !name.trim() ? 'Enter a name for the endpoint.' : null;
-		slugError = validateSlug(slug);
-		if (nameError || slugError) {
-			document.getElementById(nameError ? 'ob-name' : 'ob-slug')?.focus();
+		if (nameError) {
+			document.getElementById('ob-name')?.focus();
 			return;
 		}
 		createBusy = true;
@@ -68,7 +51,6 @@
 		try {
 			const res = await api.endpoints.create({
 				name: name.trim(),
-				slug: slug.trim(),
 				verification_preset: preset
 			});
 			endpoint = res.endpoint;
@@ -77,11 +59,7 @@
 				showSecret = true;
 			}
 		} catch (err) {
-			if (err instanceof ApiError && err.isConflict) {
-				slugError = 'That URL is already used. Choose another.';
-			} else {
-				createError = errorMessage(err);
-			}
+			createError = errorMessage(err);
 		} finally {
 			createBusy = false;
 		}
@@ -174,33 +152,6 @@
 							}
 						}}
 					/>
-					<Field
-						label="Ingress URL"
-						for="ob-slug"
-						hint="Anyone with this URL can send events unless request verification rejects them."
-						error={slugError}
-					>
-						<div class="slug-field">
-							<div class="input-group slug-group">
-								<div class="input-affix grow">
-									<span class="affix affix-prefix">{settings?.base_url ?? ''}/in/</span>
-									<input
-										id="ob-slug"
-										class="input input-mono has-prefix"
-										autocomplete="off"
-										spellcheck="false"
-										bind:value={slug}
-										oninput={() => {
-											slugTouched = true;
-											slugError = null;
-										}}
-										aria-invalid={slugError ? 'true' : undefined}
-									/>
-								</div>
-								<Button variant="secondary" onclick={newUrl}>New URL</Button>
-							</div>
-						</div>
-					</Field>
 					<Field
 						label="Request verification"
 						for="ob-preset"

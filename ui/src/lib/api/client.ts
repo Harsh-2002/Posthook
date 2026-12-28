@@ -290,10 +290,9 @@ export const api = {
 				body: patch
 			});
 		},
-		remove(id: string, confirmSlug: string) {
+		remove(id: string) {
 			return request<void>(`/endpoints/${encodeURIComponent(id)}`, {
-				method: 'DELETE',
-				body: { confirm_slug: confirmSlug }
+				method: 'DELETE'
 			});
 		},
 		rotateSecret(id: string, secret?: string) {

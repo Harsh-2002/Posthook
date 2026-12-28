@@ -4,7 +4,7 @@
 	import { prefs } from '#lib/stores/prefs.svelte.ts';
 	import { stream, streamStatusLabel, watchStream } from '#lib/stores/stream.svelte.ts';
 	import { toasts } from '#lib/stores/toasts.svelte.ts';
-	import type { Endpoint, Overview, Settings } from '#lib/types.ts';
+	import type { Endpoint, Overview } from '#lib/types.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import CopyButton from '#lib/components/CopyButton.svelte';
@@ -27,7 +27,6 @@
 
 	let phase = $state<'loading' | 'error' | 'onboarding' | 'dashboard'>('loading');
 	let bootError = $state<string | null>(null);
-	let settings = $state.raw<Settings | null>(null);
 	let overview = $state.raw<Overview | null>(null);
 	let overviewError = $state<string | null>(null);
 	let flashIds = $state<Record<string, boolean>>({});
@@ -56,9 +55,8 @@
 		phase = 'loading';
 		bootError = null;
 		try {
-			const [eps, setRes] = await Promise.all([api.endpoints.list(), api.settings.get()]);
+			const eps = await api.endpoints.list();
 			if (!mounted) return;
-			settings = setRes;
 			if (eps.data.length === 0) {
 				phase = 'onboarding';
 				return;
@@ -151,6 +149,14 @@
 		if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} min`;
 		return `${Math.floor(ms / 3_600_000)} h`;
 	});
+	let queueSummary = $derived.by(() => {
+		if (!signals || queueNow === 0) return 'No queued or retrying deliveries';
+		if (oldestQueued) return `Oldest waiting ${oldestQueued}`;
+		const parts: string[] = [];
+		if (signals.queued > 0) parts.push(`${signals.queued} queued`);
+		if (signals.retrying > 0) parts.push(`${signals.retrying} retrying`);
+		return parts.join(' · ');
+	});
 	let needsAttention = $derived(overview?.needs_attention ?? []);
 	let attentionTotal = $derived(
 		Math.max(needsAttention.length, (signals?.dead_total ?? 0) + (signals?.retrying ?? 0))
@@ -203,7 +209,7 @@
 	</div>
 {:else if phase === 'onboarding'}
 	<div class="page">
-		<Onboarding {settings} />
+		<Onboarding />
 	</div>
 {:else}
 	<div class="page">
@@ -263,13 +269,7 @@
 					<div class="signal-cell">
 						<dt class="eyebrow">Queue now</dt>
 						<dd class="signal-value num">{formatNumber(queueNow)}</dd>
-						<dd class="signal-sub">
-							{#if oldestQueued}
-								Oldest waiting {oldestQueued}
-							{:else}
-								No queued or retrying deliveries
-							{/if}
-						</dd>
+						<dd class="signal-sub">{queueSummary}</dd>
 					</div>
 					<div class="signal-foot">
 						{#if needsAttention.length === 0}
@@ -449,7 +449,6 @@
 
 	<CreateEndpointDialog
 		bind:open={createOpen}
-		{settings}
 		onclose={() => (createOpen = false)}
 		oncreated={onEndpointCreated}
 	/>

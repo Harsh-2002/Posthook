@@ -61,14 +61,14 @@ Password minimum 12 characters. Session cookie is `HttpOnly; SameSite=Lax; Path=
 `{id, name, slug, verification_preset, secret_hint: string|null, previous_secret_hint: string|null, previous_secret_until_ms: number|null, reject_invalid, replay_tolerance_s, paused: bool, created_at_ms, updated_at_ms, ingress_url, event_count, route_count}`
 
 - `GET /api/v1/endpoints` → `{data:[Endpoint]}`
-- `POST /api/v1/endpoints` `{name, slug?, verification_preset?: "posthook"|"github"|"stripe"|"none", secret?, reject_invalid?: bool}` → 201 `{endpoint: Endpoint, secret: string|null}` (`secret` returned once)
+- `POST /api/v1/endpoints` `{name, verification_preset?: "posthook"|"github"|"stripe"|"none", secret?, reject_invalid?: bool}` → 201 `{endpoint: Endpoint, secret: string|null}` (`secret` returned once). The ingress URL path is generated uniquely from the name.
 - `GET /api/v1/endpoints/{id}` → `{endpoint: Endpoint}`
-- `PATCH /api/v1/endpoints/{id}` partial `{name?, slug?, verification_preset?, reject_invalid?, replay_tolerance_s?, paused?}` → `{endpoint: Endpoint}`
-- `DELETE /api/v1/endpoints/{id}` `{confirm_slug}` → 204
+- `PATCH /api/v1/endpoints/{id}` partial `{name?, verification_preset?, reject_invalid?, replay_tolerance_s?, paused?}` → `{endpoint: Endpoint}`
+- `DELETE /api/v1/endpoints/{id}` → 204; permanently deletes the endpoint and its routes, events, deliveries, and attempts.
 - `POST /api/v1/endpoints/{id}/rotate-secret` `{secret?}` → `{endpoint: Endpoint, secret: string}`
 - `POST /api/v1/endpoints/{id}/test-event` `{body?}` → 201 `{id: string}` (synthetic locally-injected event)
 
-`ingress_url` = `{base_url}/in/{slug}`.
+`ingress_url` = `{base_url}/in/{slug}`; `slug` is the generated ingress path token, not a user-entered slug.
 
 ## Destinations
 

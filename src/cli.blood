@@ -61,7 +61,6 @@ fn cli_is_value_flag(flag: str) -> bool {
     flag == "--url"
         || flag == "--api-key"
         || flag == "--body"
-        || flag == "--slug"
         || flag == "--preset"
         || flag == "--endpoint"
         || flag == "--destination"
@@ -260,8 +259,8 @@ Usage:
   ph overview                Instance overview and recent activity
   ph endpoints [list]        List endpoints
   ph endpoints get <id>      Show an endpoint
-  ph endpoints create <name> [--slug s] [--preset posthook|github|stripe|none]
-  ph endpoints delete <id> --slug <slug>
+  ph endpoints create <name> [--preset posthook|github|stripe|none]
+  ph endpoints delete <id>
   ph endpoints test <id> [--body JSON]
   ph events [list] [--endpoint id] [--method m] [--signature state] [--search q] [--limit n]
   ph events get <id>
@@ -315,7 +314,7 @@ fn cli_run(args: Vec<str>, base: str, key: Option<str>) -> CliResult needs { htt
             return cli_http("GET", "${base}/api/v1/endpoints", key, .None, [])
         }
         if sub == "create" {
-            if pos.len() < 2 { return CliResult { ok: false, status: 0, body: "Usage: ph endpoints create <name> [--slug s] [--preset p]" } }
+            if pos.len() < 2 { return CliResult { ok: false, status: 0, body: "Usage: ph endpoints create <name> [--preset p]" } }
             let name: str = pos[1].clone()
             let preset: str = if cli_flag_value(args.clone(), "--preset") is .Some(p) { p } else { "posthook" }
             let out: str = std.text.with_capacity(128)
@@ -323,10 +322,6 @@ fn cli_run(args: Vec<str>, base: str, key: Option<str>) -> CliResult needs { htt
             out.push(cli_json_str(name))
             out.push(",\"verification_preset\":")
             out.push(cli_json_str(preset))
-            if cli_flag_value(args.clone(), "--slug") is .Some(s) {
-                out.push(",\"slug\":")
-                out.push(cli_json_str(s))
-            }
             out.push("}")
             return cli_http("POST", "${base}/api/v1/endpoints", key, .Some(out), [])
         }
@@ -334,11 +329,7 @@ fn cli_run(args: Vec<str>, base: str, key: Option<str>) -> CliResult needs { htt
             return cli_http("GET", "${base}/api/v1/endpoints/${pos[1]}", key, .None, [])
         }
         if sub == "delete" && pos.len() >= 2 {
-            let slug: Option<str> = cli_flag_value(args.clone(), "--slug")
-            if slug is .None { return CliResult { ok: false, status: 0, body: "Usage: ph endpoints delete <id> --slug <slug>" } }
-            let slug_value: str = slug ?? ""
-            let body: str = "{\"confirm_slug\":${cli_json_str(slug_value)}}"
-            return cli_http("DELETE", "${base}/api/v1/endpoints/${pos[1]}", key, .Some(body), [])
+            return cli_http("DELETE", "${base}/api/v1/endpoints/${pos[1]}", key, .None, [])
         }
         if sub == "test" && pos.len() >= 2 {
             let body: str = cli_body_from(args.clone(), "{}")

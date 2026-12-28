@@ -415,7 +415,7 @@ Auth: /setup, /login · PWA: /offline.html
 ### 6.3 Command palette and keyboard
 
 - **Global:** `Cmd/Ctrl+K` opens the command palette (discoverable button in sidebar/rail and Search icon on mobile). All global navigation uses modified keys, so WCAG 2.1.4 is satisfied without global single-key shortcuts.
-- **Palette behavior:** native `<dialog>` + labelled combobox/listbox (APG): `role="combobox"`, `aria-expanded`, `aria-controls`, `aria-activedescendant`; ↑/↓ move, Enter runs, Escape closes and restores focus to the opener; click outside closes; results grouped **Go to**, **Actions**, **Endpoints**, **Destinations**, **Events** (matches IDs/slugs/paths/deliveries). Actions: New endpoint, New destination, Create API key, Replay last event? (only when an event context exists — omit globally), Toggle theme (Light/Dark/System), Copy base URL, Keyboard shortcuts, Sign out. Empty query shows: Go to pages + recent endpoints/destinations (from session memory, non-sensitive) + actions. No results: "No matches for “xyz”. Try an endpoint name, event ID, or page." Recent items only in memory, never persisted.
+- **Palette behavior (not used in console):** native `<dialog>` + labelled combobox/listbox (APG): `role="combobox"`, `aria-expanded`, `aria-controls`, `aria-activedescendant`; ↑/↓ move, Enter runs, Escape closes and restores focus to the opener; click outside closes; results grouped **Go to**, **Actions**, **Endpoints**, **Destinations**, **Events** (matches IDs/slugs/paths/deliveries). Actions: New endpoint, New destination, Create API key, Replay last event? (only when an event context exists — omit globally), Toggle theme (Light/Dark/System), Copy base URL, Keyboard shortcuts, Sign out. Empty query shows: Go to pages + recent endpoints/destinations (from session memory, non-sensitive) + actions. No results: "No matches for “xyz”. Try an endpoint name, event ID, or page." Recent items only in memory, never persisted.
 - **Scoped list shortcuts** (toggle in Appearance, default on; active only while focus is inside the list region — never global):
   - `j` / `k` — next / previous row (moves focus, not selection).
   - `Enter` — open focused row.
@@ -454,7 +454,7 @@ Every component defines purpose, variants, states, keyboard/ARIA, responsive beh
 | **Skeleton** | rows, panel, chart, inspector | loading | Geometry matches loaded content; `aria-hidden="true"`; region carries `aria-busy="true"` + visually hidden "Loading…". Appears only after ~300 ms; disappears without layout shift. |
 | **Spinner** | 16/20 px | busy | Only inside buttons without geometry (or inline status) where skeleton does not fit; reduced motion turns it static with text. |
 | **Dialog** | sm 400 / md 560 / lg 720; `role="dialog"`/`alertdialog` | opening, open, busy, error, closed | Native `<dialog>.showModal()`; labelled by title, described by optional text; initial focus on heading/first field (destructive confirms: Cancel); focus trapped by native modal + JS fallback; Escape closes; backdrop click cancels only when not busy; focus restored to opener. On compact becomes bottom sheet/full-height sheet. z-top-layer. |
-| **ConfirmDialog / TypedConfirm** | standard; typed (delete endpoint) | idle, mismatch, busy, error | Names exact target + consequence; explicit verb button ("Delete endpoint", not "OK"). Typed gate enables only on exact slug match, resets on open/target change. Busy: block backdrop dismissal, keep Escape path (request aborts after 15 s or on close; page shows continuing status/error), never an unbounded trap. |
+| **ConfirmDialog / TypedConfirm** | standard; typed (destructive actions) | idle, mismatch, busy, error | Names exact target + consequence; explicit verb button ("Delete endpoint", not "OK"). Typed gate enables only on exact target match, resets on open/target change. Busy: block backdrop dismissal, keep Escape path (request aborts after 15 s or on close; page shows continuing status/error), never an unbounded trap. |
 | **Sheet** | mobile bottom sheet; scrollable body + sticky footer | same as Dialog | `max-height: 88dvh`, safe-area padding, labelled, focus-managed, Escape/close, drag handle decorative. Used for More nav, mobile create/replay/filter sheets. |
 | **Menu / Popover / Tooltip** | overflow menu; account menu; menu inside popover | closed, open, focus | `aria-haspopup`/`aria-expanded`, APG menu keys (↑/↓/Home/End/Escape/Enter, optional typeahead), focus returns to trigger; viewport-aware; tooltips hover+focus, 400 ms delay, Escape dismisses, never sole info path. |
 | **PageTabs (links)** | endpoint tabs, settings sub-nav | current page | `<nav>` with links + `aria-current="page"`; horizontal scroll strip on mobile keeping active tab scrolled into view. |
@@ -480,7 +480,7 @@ Every component defines purpose, variants, states, keyboard/ARIA, responsive beh
 
 | Flow | Trigger | Confirmation | Copy requirements |
 | --- | --- | --- | --- |
-| Delete endpoint | Endpoint → Settings danger zone | Typed slug confirm (`alertdialog`) | Names endpoint, route count, event count, delivery count; ingress URL stops immediately; cannot be undone. |
+| Delete endpoint | Endpoint header → Delete | Confirm dialog (`alertdialog`) | Names endpoint, route count, event count, delivery count; deleting also removes routes, events, deliveries and attempts; ingress URL stops working immediately. |
 | Delete route | Route editor / routes list | Standard confirm | Names route; existing deliveries/logs stay. |
 | Delete destination | Destination edit danger zone | Standard confirm | Names destination and affected routes; routes left with no destination are disabled. |
 | Rotate inbound secret | Endpoint → Settings → Request verification | Standard confirm + one-time reveal | Previous secret valid for grace window (or "immediately invalid" if grace 0); show new secret once. |
@@ -534,7 +534,7 @@ All confirms: explicit verb button (danger solid), Cancel focused initially for 
 | `/events/:eventId` | Read one request completely and act on it. | Single column max 1100 px; header + summary strip + tabs (Body/Headers/Query/Fan-out). | Replay | Loading, not found/expired, invalid JSON, binary, truncated, no routes to replay, replay dialog/status. |
 | `/endpoints/:id/routes` | See and manage the endpoint's routes. | Stacked rows with name, filter summary, destination chips, status, last delivery; overflow menu. | New route | Empty (teaching), error, disabled routes. |
 | `/endpoints/:id/routes/new` & `/:routeId` | Define filter, transform, destination fan-out. | Single column form 640–720 px with sticky footer actions on mobile. | Save route | Dirty guard, validation, live match preview (count/examples), no destinations, delete confirm, destination picker inline create link. |
-| `/endpoints/:id/settings` | Edit endpoint identity, ingress URL, verification, status, deletion. | Sections: General, Request verification, Status, Danger zone (isolated, danger-tinted hairline). | Save changes | Dirty, slug warning, secret states, rotation confirm + one-time reveal, paused, typed delete. |
+| `/endpoints/:id` | Watch/inspect/edit endpoint events and routes. | Header actions: Send test event, Edit, Pause, Delete; tabs: Events, Routes; edit dialog covers name, verification, replay tolerance. | New route / Edit / Delete | Dirty, secret states, rotation confirm + one-time reveal, paused, delete confirm. |
 | `/destinations` / `new` / `:id` | Manage reusable outbound targets. | List rows: name, URL, signed chip, routes count, 24h health; form page 640 px. | Save destination / Add destination | Empty, URL validation, secret states, http disabled warning, extra headers repeatable rows, test request inline result, delete confirm. |
 | `/deliveries` | See every delivery and the live queue. | Desktop table; compact cards; filter bar; result count; load more. | Row → detail | Empty, filtered empty, live updates, status chips, retrying countdown, error. |
 | `/deliveries/:id` | Diagnose one delivery's attempts and recover it. | Summary `<dl>` + actions; ≥1024 two-pane (timeline left, attempt detail right); compact accordion. | Retry now / Send again | Attempting, retrying, dead, delivered, event expired, destination deleted, stop/retry/send-again confirms, retry busy/error. |
@@ -700,7 +700,7 @@ Sections: **Name** (input, 60 chars) · **Which events?** (Match all/any radio +
   8. Bulk replay from events + per-event replay dialog variants.
   9. API keys: create (scopes/expiry), one-time reveal, secret absent from DOM after close and never in storage, revoke confirm, key fails after revoke.
   10. Settings: each section save/validation/dirty guard; theme switch persists and pre-paints; timestamps local/UTC.
-  11. Destructive/typed confirm: disabled until exact slug, reset on reopen, Escape/focus restore, busy timeout path.
+  11. Destructive confirm: names exact endpoint and consequence, reset on reopen, Escape/focus restore, busy timeout path.
   12. Shell/nav: sidebar/rail/tab bar/More sheet, command palette keyboard, scoped list shortcuts and toggle off, skip link, 320 px overflow check on every route, 200% zoom.
   13. PWA: SW registers in production build, `/offline.html` fallback for navigation, `/api/*` never in Cache Storage, update waiting appears and doesn't reload with dirty form, install section visibility.
 - **Live checks:** verify security headers on the served HTTPS URL; run browser checks in Chromium and WebKit across the viewports and themes above; axe-core scans on main routes and open dialogs (zero serious/critical).
@@ -867,7 +867,7 @@ web/
       stores/hotkeys.svelte.ts  scoped list keys + prefs toggle
       domain/format.ts          bytes, durations, timestamps (local/UTC), relative countdowns, pluralization
       domain/json.ts            safe parse/pretty/tokenize, truncation limits, binary sniff
-      domain/validation.ts      slug, URL, header names, filter/route/form rules
+      domain/validation.ts      URL, header names, filter/route/form rules
       domain/status.ts          delivery/event/endpoint chip mappings (icon, tone, label)
       domain/routes.ts          nav items, route titles, breadcrumb helpers
       domain/download.ts        Blob download, sanitized filenames, revoke

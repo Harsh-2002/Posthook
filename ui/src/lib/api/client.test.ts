@@ -71,14 +71,14 @@ describe('request wrapper', () => {
 		expect(init?.body).toBeUndefined();
 	});
 
-	it('sends confirm_slug on endpoint delete', async () => {
+	it('deletes an endpoint by id', async () => {
 		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
 		vi.stubGlobal('fetch', fetchMock);
-		await api.endpoints.remove('ep_1', 'stripe-prod');
+		await api.endpoints.remove('ep_1');
 		const [url, init] = fetchMock.mock.calls[0];
 		expect(url).toBe('/api/v1/endpoints/ep_1');
 		expect(init?.method).toBe('DELETE');
-		expect(init?.body).toBe(JSON.stringify({ confirm_slug: 'stripe-prod' }));
+		expect(init?.body).toBe('{}');
 	});
 
 	it('normalizes filters on route updates and keeps null filters', async () => {
