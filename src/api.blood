@@ -12,7 +12,7 @@ fn is_mutation(m: http.Method) -> bool {
 
 fn required_scope(method: http.Method, rel: str) -> str {
     if method is .Get || method is .Head { return "read" }
-    if rel == "setup" || rel == "session" { return "" }
+    if rel == "setup" || rel == "session" || rel == "session/password" { return "" }
     if rel == "api-keys" || rel.starts_with("api-keys/") { return "keys" }
     if rel == "filters/preview" { return "read" }
     if rel == "events/replay" || rel.ends_with("/replay") { return "replay" }
@@ -20,8 +20,19 @@ fn required_scope(method: http.Method, rel: str) -> str {
     "manage"
 }
 
+fn config_mutation_path(path: str) -> bool {
+    let rel: str = if path.len() > 8 { path[8..path.len()].clone() } else { "" }
+    rel == "settings"
+        || rel.starts_with("endpoints")
+        || rel.starts_with("routes")
+        || rel.starts_with("destinations")
+        || rel.starts_with("api-keys")
+}
+
 pub fn handle_api(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, http.Client, http.SseHub, std.Log } {
-    try {
+    let method: http.Method = req.method()
+    let path: str = req_path(req)
+    let resp: http.Response = try {
         dispatch_api(req, state)?
     } catch {
         err => {
@@ -29,6 +40,14 @@ pub fn handle_api(req: http.Request, state: AppState) -> http.Response needs { s
             api_error(500, "internal_error", "Internal server error.")
         }
     }
+    if !(method is .Get || method is .Head || method is .Options)
+        && resp.status >= 200
+        && resp.status < 300
+        && config_mutation_path(path)
+    {
+        publish_config_updated()
+    }
+    resp
 }
 
 fn dispatch_api(req: http.Request, state: AppState) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, http.Client, http.SseHub, std.Log } fails { sql.Error, std.os.Errno, std.crypto.AeadError } {
@@ -60,6 +79,11 @@ fn dispatch_api(req: http.Request, state: AppState) -> http.Response needs { sql
         if !csrf_ok(req, ctx, settings) {
             return api_error(403, "csrf_failed", "The request did not pass the CSRF or origin check.")
         }
+    }
+
+    if rel == "session/password" {
+        if method is .Post { return password_change_post(req, state, ctx)? }
+        return api_error(405, "method_not_allowed", "Method not allowed.")
     }
 
     if rel == "settings" {

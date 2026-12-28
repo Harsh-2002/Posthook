@@ -5,6 +5,7 @@
 	import { formatClock } from '#lib/format.ts';
 	import { prefs } from '#lib/stores/prefs.svelte.ts';
 	import { pwa } from '#lib/stores/pwa.svelte.ts';
+	import { session } from '#lib/stores/session.svelte.ts';
 	import type { Settings } from '#lib/types.ts';
 	import { validateBaseUrl, validateInt } from '#lib/validation.ts';
 	import Alert from '#lib/components/Alert.svelte';
@@ -14,6 +15,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Input from '#lib/components/Input.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import PasswordInput from '#lib/components/PasswordInput.svelte';
 	import ShortcutsDialog from '#lib/components/ShortcutsDialog.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import ThemeControl from '#lib/components/ThemeControl.svelte';
@@ -49,9 +51,13 @@
 		{ id: 'retention', label: 'Retention & limits' },
 		{ id: 'delivery', label: 'Delivery & retries' },
 		{ id: 'signing', label: 'Signing' },
+		{ id: 'account', label: 'Account' },
 		{ id: 'appearance', label: 'Appearance' },
 		{ id: 'about', label: 'About' }
 	];
+	let visibleSections = $derived(
+		SECTIONS.filter((section) => section.id !== 'account' || session.state === 'signed_in')
+	);
 
 	const SECTION_TITLES: Record<SectionId, string> = {
 		instance: 'Instance',
@@ -441,8 +447,8 @@
 	onMount(() => {
 		window.addEventListener('beforeunload', onBeforeUnload);
 		function syncActiveSection() {
-			let current = SECTIONS[0].id;
-			for (const section of SECTIONS) {
+			let current = visibleSections[0].id;
+			for (const section of visibleSections) {
 				const el = document.getElementById(section.id);
 				if (el && el.getBoundingClientRect().top <= 160) current = section.id;
 			}
@@ -494,12 +500,63 @@
 		typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent)
 	);
 	let displayModeStandalone = $derived(pwa.standalone);
+
+	// Account password change
+	let currentPassword = $state('');
+	let newPassword = $state('');
+	let confirmPassword = $state('');
+	let passwordBusy = $state(false);
+	let passwordError = $state<string | null>(null);
+	let passwordSuccess = $state<string | null>(null);
+	let passwordFieldError = $state<string | null>(null);
+
+	async function changePassword() {
+		if (passwordBusy) return;
+		passwordError = null;
+		passwordSuccess = null;
+		passwordFieldError = null;
+		if (!currentPassword) {
+			passwordFieldError = 'Enter your current password.';
+			document.getElementById('set-current-password')?.focus();
+			return;
+		}
+		if (newPassword.length < 12) {
+			passwordFieldError = 'New password must be at least 12 characters.';
+			document.getElementById('set-new-password')?.focus();
+			return;
+		}
+		if (newPassword !== confirmPassword) {
+			passwordFieldError = 'New password and confirmation do not match.';
+			document.getElementById('set-confirm-password')?.focus();
+			return;
+		}
+		if (newPassword === currentPassword) {
+			passwordFieldError = 'New password must be different from the current password.';
+			document.getElementById('set-new-password')?.focus();
+			return;
+		}
+		passwordBusy = true;
+		try {
+			const res = await api.session.changePassword(currentPassword, newPassword);
+			currentPassword = '';
+			newPassword = '';
+			confirmPassword = '';
+			passwordSuccess =
+				res.revoked_sessions > 0
+					? `Password changed. ${res.revoked_sessions} other signed-in session${res.revoked_sessions === 1 ? '' : 's'} signed out.`
+					: 'Password changed.';
+		} catch (err) {
+			passwordError = errorMessage(err);
+		} finally {
+			passwordBusy = false;
+		}
+	}
 </script>
 
 <div class="page">
 	<PageHeader
 		title="Settings"
-		description="Instance, retention, delivery defaults, and signing policy. Appearance is stored on this device only."
+		description="Instance, retention, delivery defaults, signing policy, and account. Appearance is stored on this device only."
 	/>
 
 	{#if error && !settings}
@@ -525,7 +582,7 @@
 	{:else if settings}
 		<div class="settings-layout">
 			<nav class="settings-nav scroll-hidden" aria-label="Settings sections">
-				{#each SECTIONS as section (section.id)}
+				{#each visibleSections as section (section.id)}
 					<a
 						href="#{section.id}"
 						class="settings-nav-link"
@@ -533,7 +590,7 @@
 						onclick={() => (activeSection = section.id)}
 					>
 						{section.label}
-						{#if section.id !== 'appearance' && section.id !== 'about' && dirtySections.includes(section.id as SectionId)}
+						{#if !['account', 'appearance', 'about'].includes(section.id) && dirtySections.includes(section.id as SectionId)}
 							<span class="dirty-dot" aria-label="Unsaved changes"></span>
 						{/if}
 					</a>
@@ -1017,6 +1074,89 @@
 						</div>
 					</form>
 				</section>
+
+				{#if session.state === 'signed_in'}
+					<!-- Account -->
+					<section id="account" class="panel settings-section" aria-labelledby="account-title">
+						<div class="panel-head">
+							<h2 id="account-title">Account</h2>
+						</div>
+						<form
+							class="panel-body stack"
+							onsubmit={(e) => {
+								e.preventDefault();
+								void changePassword();
+							}}
+							novalidate
+						>
+							<p class="small muted">
+								Signed in as <span class="mono">{session.user?.username ?? 'owner'}</span>. Changing
+								your password signs out other sessions but keeps this one signed in.
+							</p>
+							{#if passwordError}
+								<Alert tone="danger" title="Couldn't change password">{passwordError}</Alert>
+							{/if}
+							{#if passwordSuccess}
+								<span class="inline-ok small" role="status">
+									<Icon name="check-circle" size={15} />
+									{passwordSuccess}
+								</span>
+							{/if}
+							<div class="form-grid cols-2">
+								<PasswordInput
+									id="set-current-password"
+									label="Current password"
+									autocomplete="current-password"
+									bind:value={currentPassword}
+									error={passwordFieldError && !currentPassword ? passwordFieldError : null}
+									oninput={() => {
+										passwordFieldError = null;
+										passwordError = null;
+										passwordSuccess = null;
+									}}
+								/>
+								<PasswordInput
+									id="set-new-password"
+									label="New password"
+									hint="At least 12 characters."
+									autocomplete="new-password"
+									bind:value={newPassword}
+									error={passwordFieldError && newPassword.length < 12 ? passwordFieldError : null}
+									oninput={() => {
+										passwordFieldError = null;
+										passwordError = null;
+										passwordSuccess = null;
+									}}
+								/>
+								<PasswordInput
+									id="set-confirm-password"
+									label="Confirm new password"
+									autocomplete="new-password"
+									bind:value={confirmPassword}
+									error={passwordFieldError && newPassword !== confirmPassword
+										? passwordFieldError
+										: null}
+									oninput={() => {
+										passwordFieldError = null;
+										passwordError = null;
+										passwordSuccess = null;
+									}}
+								/>
+							</div>
+							<div class="settings-foot">
+								<Button
+									type="submit"
+									variant="primary"
+									busy={passwordBusy}
+									busyLabel="Changing…"
+									disabled={!currentPassword || !newPassword || !confirmPassword}
+								>
+									Change password
+								</Button>
+							</div>
+						</form>
+					</section>
+				{/if}
 
 				<!-- Appearance -->
 				<section id="appearance" class="panel settings-section" aria-labelledby="appearance-title">

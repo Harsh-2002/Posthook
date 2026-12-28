@@ -27,3 +27,7 @@ pub fn publish_delivery_updated(delivery_id: str, event_id: str, endpoint_id: st
     let data: str = std.json.encode<DeliveryUpdate>(upd)
     publish_frame("delivery.updated", delivery_id, data)
 }
+
+pub fn publish_config_updated() -> () needs { http.SseHub } {
+    publish_frame("config.updated", "", "{}")
+}

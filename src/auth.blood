@@ -104,6 +104,50 @@ pub fn csrf_for_session_token(token: str) -> str {
     sha256_hex_str("posthook-csrf:${token}")
 }
 
+fn touch_api_key_last_used(id: str, now: i64) -> () needs { sql.Db } {
+    let cutoff: i64 = now - 60_000
+    let _ = sql.exec(
+        "UPDATE api_keys SET last_used_at_ms = ? WHERE id = ? AND (last_used_at_ms IS NULL OR last_used_at_ms < ?)",
+        [sql.int(now), sql.text(id), sql.int(cutoff)],
+    ) catch {
+        sql.Error.Connection
+        | sql.Error.Busy
+        | sql.Error.Timeout
+        | sql.Error.UniqueViolation
+        | sql.Error.ForeignKeyViolation
+        | sql.Error.Constraint
+        | sql.Error.Syntax { .. }
+        | sql.Error.NotFound
+        | sql.Error.Decode
+        | sql.Error.Transaction
+        | sql.Error.MigrationMismatch { .. }
+        | sql.Error.Usage
+        | sql.Error.Internal => 0i64,
+    }
+}
+
+fn touch_session_activity(id: str, now: i64) -> () needs { sql.Db } {
+    let idle_expires: i64 = now + 7 * 24 * 3_600_000
+    let _ = sql.exec(
+        "UPDATE sessions SET last_seen_at_ms = ?, idle_expires_at_ms = ? WHERE id = ? AND revoked_at_ms IS NULL",
+        [sql.int(now), sql.int(idle_expires), sql.text(id)],
+    ) catch {
+        sql.Error.Connection
+        | sql.Error.Busy
+        | sql.Error.Timeout
+        | sql.Error.UniqueViolation
+        | sql.Error.ForeignKeyViolation
+        | sql.Error.Constraint
+        | sql.Error.Syntax { .. }
+        | sql.Error.NotFound
+        | sql.Error.Decode
+        | sql.Error.Transaction
+        | sql.Error.MigrationMismatch { .. }
+        | sql.Error.Usage
+        | sql.Error.Internal => 0i64,
+    }
+}
+
 pub fn authenticate(req: http.Request, state: AppState) -> Option<AuthCtx> needs { sql.Db, std.sys.Clock } {
     if state.public_mode {
         return .Some(AuthCtx {
@@ -132,6 +176,10 @@ pub fn authenticate(req: http.Request, state: AppState) -> Option<AuthCtx> needs
             let now: i64 = now_ms()
             if key.expires_at_ms is .Some(exp) && exp <= now { return .None }
             if !verify_token_hash(secret, key.token_hash) { return .None }
+            let last_used: i64 = key.last_used_at_ms ?? 0
+            if last_used == 0 || now - last_used >= 60_000 {
+                touch_api_key_last_used(key.id.clone(), now)
+            }
             let scopes: Vec<str> = std.json.decode<Vec<str>>(key.scopes) catch { std.json.Bad { .. } => [] }
             return .Some(AuthCtx {
                 kind: .ApiKey,
@@ -161,6 +209,9 @@ pub fn authenticate(req: http.Request, state: AppState) -> Option<AuthCtx> needs
         sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => return .None,
     }
     let .Some(u) = user else { return .None }
+    if now - session.last_seen_at_ms >= 300_000 {
+        touch_session_activity(session.id.clone(), now)
+    }
     let csrf: str = csrf_for_session_token(token)
     .Some(AuthCtx {
         kind: .Owner,
@@ -343,4 +394,51 @@ pub fn logout_delete(req: http.Request, state: AppState) -> http.Response needs 
     let settings: Settings = load_settings()?
     let resp = no_content()
     resp.with_header("Set-Cookie", session_cookie("", settings.base_url, 0))
+}
+
+@derive(std.Json)
+struct PasswordChangeRequest {
+    current_password: str,
+    new_password: str,
+}
+
+@derive(std.Json)
+struct PasswordChangeResponse {
+    changed: bool,
+    revoked_sessions: i64,
+}
+
+pub fn password_change_post(req: http.Request, state: AppState, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error } {
+    if state.public_mode {
+        return api_error(403, "auth_disabled", "Authentication is disabled in public mode.")
+    }
+    if !ctx.is_owner() || ctx.session_id.len() == 0 {
+        return api_error(403, "forbidden", "Only the signed-in owner can change the password.")
+    }
+    if !rate_limit_allow(state.rate, "password:${ctx.actor_id}", 5, now_ms()) {
+        let resp = api_error(429, "rate_limited", "Too many password attempts. Retry in a minute.")
+        return resp.with_header("Retry-After", "60")
+    }
+    let body: PasswordChangeRequest = std.json.decode_bytes<PasswordChangeRequest>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with current_password and new_password.") }
+    if body.new_password.len() < 12 {
+        return api_error(400, "weak_password", "Password must be at least 12 characters.")
+    }
+    if body.new_password == body.current_password {
+        return api_error(400, "same_password", "New password must be different from the current password.")
+    }
+    let user_opt: Option<UserRow> = sql.query_opt<UserRow>("SELECT * FROM users WHERE id = ?", [sql.text(ctx.actor_id.clone())])?
+    let .Some(user) = user_opt else { return api_error(404, "not_found", "Owner account not found.") }
+    if !verify_password(body.current_password, user.password_hash) {
+        return api_error(401, "invalid_current_password", "Current password is incorrect.")
+    }
+    let ph_opt: Option<str> = hash_password_best(body.new_password)
+    let .Some(password_hash) = ph_opt else { return api_error(500, "hash_failed", "Could not hash the new password.") }
+    let now: i64 = now_ms()
+    let _ = sql.exec("UPDATE users SET password_hash = ?, updated_at_ms = ? WHERE id = ?", [sql.text(password_hash), sql.int(now), sql.text(user.id.clone())])?
+    let revoked: i64 = sql.exec(
+        "UPDATE sessions SET revoked_at_ms = ? WHERE user_id = ? AND id != ? AND revoked_at_ms IS NULL",
+        [sql.int(now), sql.text(user.id.clone()), sql.text(ctx.session_id.clone())],
+    )?
+    audit_best_effort("owner", ctx.actor_id, "password.change", "user", user.id, "{}")
+    api_ok(200, PasswordChangeResponse { changed: true, revoked_sessions: revoked })
 }

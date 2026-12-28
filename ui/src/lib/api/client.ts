@@ -260,6 +260,12 @@ export const api = {
 		},
 		logout() {
 			return request<void>('/session', { method: 'DELETE', skipAuthHandler: true });
+		},
+		changePassword(currentPassword: string, newPassword: string) {
+			return request<{ changed: boolean; revoked_sessions: number }>('/session/password', {
+				method: 'POST',
+				body: { current_password: currentPassword, new_password: newPassword }
+			});
 		}
 	},
 	settings: {

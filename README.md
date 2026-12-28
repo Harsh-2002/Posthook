@@ -197,11 +197,13 @@ Output is JSON so it composes with shell tooling and `jq`. Global options: `--ur
 - **Overview:** real 24-hour counts, queue depth/oldest queued age, needs-attention deliveries, live
   recent events, next retries, busiest endpoints and hourly received/delivered/dead series.
 - **Live updates:** one shared Server-Sent Events connection (`GET /api/v1/stream` via
-  `EventSource`) pushes `ready`, `event.received` and `delivery.updated` frames. The console
-  refreshes affected views on those events (and resyncs after reconnects); there is no API polling
-  and no manual pause control. A connection warning appears only while reconnecting or offline.
+  `EventSource`) pushes `ready`, `event.received`, `delivery.updated` and `config.updated` frames.
+  The console refreshes affected views on those events (and resyncs after reconnects); there is no
+  API polling and no manual pause control. A connection warning appears only while reconnecting or
+  offline.
 - **Settings:** base URL, retention, payload/rate limits, timeouts, retry policy, concurrency, HTTP
-  destinations toggle, signing header names, tolerance, rotation grace, require-signing-secret.
+  destinations toggle, signing header names, tolerance, rotation grace, require-signing-secret;
+  Account password change in private mode (keeps the current session, signs out other sessions).
 - **Console:** Signal Ledger design system (light/dark, responsive desktop/tablet/phone, inline SVG
   icons, locally bundled Barlow + IBM Plex Mono), setup/login, onboarding, overview, endpoints and
   event inspector, route/filter editor, destinations, deliveries/attempts, dead letters, API keys,
@@ -281,8 +283,9 @@ roughly 1–1.5 KB per stored event including its body and delivery/attempt rows
   by the HTTP client and not pinned/checked against private ranges. Treat destination creation as
   an owner-only trusted action until that is hardened.
 - **Rate limits:** ingress rate limiting is in-memory per endpoint (resets on restart), and
-  login/setup attempts are rate limited per process. **Not enforced in v0.1:** API-key
-  `last_used_at` updates.
+  login/setup/password-change attempts are rate limited per process. API-key `last_used_at` is
+  updated at most once per minute per key; sessions idle-expire after 7 days of inactivity
+  (sliding) and always expire after 30 days.
 - **Live stream:** SSE is an in-memory hub inside the single process (no cross-process fan-out, no
   `Last-Event-ID` replay). On reconnect the console resyncs through the REST API; events arriving
   while disconnected are not replayed over the stream.

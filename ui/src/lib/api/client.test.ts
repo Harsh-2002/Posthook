@@ -71,6 +71,20 @@ describe('request wrapper', () => {
 		expect(init?.body).toBeUndefined();
 	});
 
+	it('posts a password change', async () => {
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(jsonResponse({ changed: true, revoked_sessions: 2 }));
+		vi.stubGlobal('fetch', fetchMock);
+		await api.session.changePassword('current-password', 'new-password-123');
+		const [url, init] = fetchMock.mock.calls[0];
+		expect(url).toBe('/api/v1/session/password');
+		expect(init?.method).toBe('POST');
+		expect(init?.body).toBe(
+			JSON.stringify({ current_password: 'current-password', new_password: 'new-password-123' })
+		);
+	});
+
 	it('deletes an endpoint by id', async () => {
 		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
 		vi.stubGlobal('fetch', fetchMock);

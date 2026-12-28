@@ -44,8 +44,9 @@ The server sends a heartbeat comment every 15 s and does not replay missed frame
 - `POST /api/v1/setup` `{username, password}` → `{user:{id,username}, csrf_token}` + `Set-Cookie` (one-time; only while no owner exists)
 - `POST /api/v1/session` `{username, password}` → `{user:{id,username}, csrf_token}` + `Set-Cookie`
 - `DELETE /api/v1/session` → 204, clears cookie
+- `POST /api/v1/session/password` `{current_password, new_password}` → `{changed: true, revoked_sessions: number}` (owner session + CSRF; keeps the current session, revokes other sessions; private mode only)
 
-Password minimum 12 characters. Session cookie is `HttpOnly; SameSite=Lax; Path=/` (+ `Secure` when base_url is https). Idle 7 days, absolute 30 days.
+Password minimum 12 characters. Session cookie is `HttpOnly; SameSite=Lax; Path=/` (+ `Secure` when base_url is https). Idle 7 days (sliding), absolute 30 days. API key `last_used_at_ms` is updated at most once per minute per key.
 
 ## Settings
 
