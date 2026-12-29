@@ -663,7 +663,7 @@ Sections: **Name** (input, 60 chars) · **Which events?** (Match all/any radio +
 | Mode | Operate |
 | Job frequency | Daily/hourly for developer/homelab; bursty triage; scripts/agents use API |
 | Devices/input | Desktop pointer + keyboard (primary), phone touch (Safari/Chrome + installed PWA), tablet, keyboard-only, screen-reader |
-| Network | Fast LAN/self-hosted, occasional slow/mobile; SSE live data requires connection |
+| Network | Fast LAN / local network, occasional slow/mobile; SSE live data requires connection |
 | Density | Fixed compact-operate (40 px rows, 32/40 px controls) → comfortable on coarse pointer (48 px rows, 44+ targets, 16 px inputs) |
 | Offline / PWA | Tier 1 shell only; no offline data, no outbox; `/offline.html` fallback |
 | Security sensitivity | High: secrets, auth, untrusted payloads, capability ingress URLs, admin actions |

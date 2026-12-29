@@ -4,12 +4,12 @@ Instructions for AI coding agents working in the PostHook repository.
 
 ## What this project is
 
-PostHook is a self-hosted webhook server: one **Blood** backend binary with the **SvelteKit 3**
+PostHook is a webhook server written in **Blood**: one self-contained binary with the **SvelteKit 3**
 operator console embedded at build time, one **SQLite** database, and a management CLI (`ph`) in the
 same executable. Private mode (default) adds single-owner auth; public mode (`POSTHOOK_PUBLIC=1`)
 keeps every feature and differs only in authentication.
 
-Read first when relevant: `README.md` (install/run/CLI), `docs/API.md` (exact API/SSE contract),
+Read first when relevant: `README.md` (quick start), `docs/GUIDE.md` (install/run/CLI/architecture/limits), `docs/API.md` (exact API/SSE contract),
 `PRODUCT.md` (behavior), `DESIGN.md` (Signal Ledger UI system), `SECURITY.md`.
 
 ## Repository map
@@ -25,7 +25,7 @@ Read first when relevant: `README.md` (install/run/CLI), `docs/API.md` (exact AP
 - `scripts/build.sh` — canonical build: UI build → embed assets → `blood build` → self-contained `ph`.
 - `scripts/embed-ui.mjs` — walks `ui/build` and generates `src/embedded_ui.blood`.
 - `scripts/install.sh` — local (`~/.local`) or root systemd install of the single binary.
-- `docs/` — `API.md`, `console.png` (README screenshot, synthetic demo data).
+- `docs/` — `GUIDE.md` (full operator/deployment guide), `API.md`, `console.png` (README screenshot, synthetic demo data).
 - `ui/scripts/` — service-worker, CSP hash and icon generators used by `npm run build`.
 
 ## Build and checks
@@ -55,7 +55,7 @@ Rules:
 - **Single binary is a hard requirement.** Do not reintroduce a runtime dependency on `ui/build`
   or an asset directory. `POSTHOOK_WEB_DIR` is a development-only override; default runtime uses
   embedded assets and embedded CSP.
-- Run backend and UI checks for changes touching both sides. Update `docs/API.md`/README when API,
+- Run backend and UI checks for changes touching both sides. Update `docs/API.md`, `docs/GUIDE.md` and `README.md` when API,
   env vars, scripts, or operator behavior changes.
 - Do not commit build output or local state: `ph`, `ui/build/`, `.svelte-kit/`, `node_modules/`,
   `.blood/`, `data/`, `*.db*`, `*.master.key`, `.env*`, logs, or `.impeccable/`.

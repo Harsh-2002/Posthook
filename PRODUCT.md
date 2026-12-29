@@ -18,18 +18,18 @@ web
 ## Users
 
 - **Developers wiring a provider** who need to point a provider at an endpoint, confirm receipt, verify a signature, and inspect or forward the request.
-- **Homelab and self-hosted operators** who need reliable webhook receiving and delivery on a LAN without a queue stack.
+- **Homelab and local-network operators** who need reliable webhook receiving and delivery on a LAN without a queue stack.
 - **AI-agent and automation builders** who send events to ingress URLs and manage or inspect them through scoped API keys.
 
 Not for multi-tenant SaaS teams, billing, public status pages, or high-volume analytics.
 
 ## Product Purpose
 
-PostHook is a self-hosted webhook inspector and delivery server in one binary and one SQLite file. It receives any HTTP request on a capability URL, preserves the exact bytes, verifies provider signatures, deduplicates, filters, fans out to signed destinations with durable retries, and lets the operator inspect or replay everything from the console or API. Success means the operator can answer what arrived, what left, and why a delivery failed without leaving the instance.
+PostHook is a single-binary webhook inspector and delivery server written fully in Blood, with an embedded Svelte console and SQLite storage. It receives any HTTP request on a capability URL, preserves the exact bytes, verifies provider signatures, deduplicates, filters, fans out to signed destinations with durable retries, and lets the operator inspect or replay everything from the console or API. Success means the operator can answer what arrived, what left, and why a delivery failed without leaving the instance.
 
 ## Positioning
 
-Self-hosted, single-node webhook infrastructure with no external database, queue, font CDN, or analytics script. A Blood backend owns ingress, verification, routing, durable delivery, replay, public/private access modes, and an SSE live stream; a bundled Svelte console is served from the same binary. The receipt — the stored event and its delivery attempts — is the primary artifact.
+Single-node webhook infrastructure with no external database, queue, font CDN, or analytics script. A Blood backend owns ingress, verification, routing, durable delivery, replay, public/private access modes, and an SSE live stream; a bundled Svelte console is served from the same binary. The receipt — the stored event and its delivery attempts — is the primary artifact.
 
 ## Operating Context
 
@@ -53,7 +53,7 @@ Operators work from a desktop browser, tablet, or phone/PWA installed shell, and
 
 ## Evidence on Hand
 
-- Product and design contracts: [`PRODUCT.md`](./PRODUCT.md), [`DESIGN.md`](./DESIGN.md), [`README.md`](./README.md), [`docs/API.md`](./docs/API.md), and `ui/README.md`.
+- Product and design contracts: [`PRODUCT.md`](./PRODUCT.md), [`DESIGN.md`](./DESIGN.md), [`README.md`](./README.md), [`docs/GUIDE.md`](./docs/GUIDE.md), [`docs/API.md`](./docs/API.md), and `ui/README.md`.
 - Working implementation under `src/` (Blood backend) and `ui/` (Svelte console).
 - No customer testimonials, case studies, press coverage, pricing, or performance benchmarks are present; do not fabricate them.
 
@@ -80,7 +80,7 @@ Operators work from a desktop browser, tablet, or phone/PWA installed shell, and
 | User | Job | Typical moment |
 | --- | --- | --- |
 | Developer wiring a provider | Point Stripe, GitHub, or an internal service at an endpoint, confirm the request arrived, check the signature, forward it to a dev or staging service. | Laptop beside an editor; narrow split window or phone check-in. |
-| Homelab tinkerer | Run a reliable receiver on the LAN for home automation, backups, or self-hosted apps without standing up a queue stack. | Browser on desktop; occasional phone check via installed PWA. |
+| Homelab tinkerer | Run a reliable receiver on the LAN for home automation, backups, or local apps without standing up a queue stack. | Browser on desktop; occasional phone check via installed PWA. |
 | AI-agent / automation builder | Give agents a stable ingress URL and a scoped API key; inspect what an agent sent, replay failed deliveries, retry dead letters. | Scripts and agents use `/api/v1/*`; humans use the console for exceptions. |
 
 **Not for:** multi-tenant SaaS teams, billing, public status pages, or high-volume analytics. PostHook is one owner, one node, one honest log of what arrived and what left.

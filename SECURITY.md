@@ -40,4 +40,4 @@ endpoints, routes, destinations, API keys, settings, stored event payloads, repl
 requests. Use public mode only on a trusted network or behind an authenticating reverse-proxy
 gate, and restart without the flag to return to private mode.
 
-See the README's "Security and limits" section for the full list of current limitations.
+See the [detailed guide](./docs/GUIDE.md#security-and-limits) for the full list of current limitations.
