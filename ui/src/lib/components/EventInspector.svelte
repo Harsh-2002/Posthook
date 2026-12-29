@@ -212,7 +212,7 @@
 	}
 </script>
 
-<div class="inspector" class:embedded>
+<div class="inspector {embedded ? 'embedded' : ''}">
 	{#if loading}
 		<div class="stack" aria-busy="true">
 			<p class="sr-only" role="status">Loading event…</p>

@@ -312,7 +312,7 @@
 								{#if key.expires_at_ms === null}
 									Never
 								{:else}
-									<span class:expired-text={isExpired(key)}>
+									<span class={isExpired(key) ? 'expired-text' : ''}>
 										<TimeText ms={key.expires_at_ms} />
 									</span>
 								{/if}
@@ -393,6 +393,7 @@
 					</span>
 					<CopyButton value={curlSnippet} text="Copy example" label="Copy API example command" />
 				</div>
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div
 					class="code-well scroll-hidden"
 					role="region"

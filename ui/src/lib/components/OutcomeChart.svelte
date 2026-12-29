@@ -86,10 +86,9 @@
 		{:else}
 			<div class="bars" role="img" aria-label={summary}>
 				{#each series as p, i (p.hour_start_ms)}
-					{@const d = p.delivered + p.dead}
 					<div class="bar-col" aria-hidden="true">
 						<div class="bar-track">
-							<div class="bar-stack" style="height: {pct(d)}">
+							<div class="bar-stack" style="height: {pct(p.delivered + p.dead)}">
 								{#if p.dead > 0}<div class="seg-dead" style="flex: {p.dead}"></div>{/if}
 								{#if p.delivered > 0}<div
 										class="seg-delivered"

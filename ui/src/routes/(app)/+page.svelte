@@ -255,7 +255,7 @@
 					</div>
 					<div class="signal-cell">
 						<dt class="eyebrow">Dead letters</dt>
-						<dd class="signal-value num" class:danger-text={signals.dead_total > 0}>
+						<dd class="signal-value num {signals.dead_total > 0 ? 'danger-text' : ''}">
 							{formatNumber(signals.dead_total)}
 						</dd>
 						<dd class="signal-sub">
@@ -349,7 +349,7 @@
 					{:else}
 						<ul class="live-list">
 							{#each shownEvents.slice(0, 12) as ev (ev.id)}
-								<li class="live-row" class:row-flash={flashIds[ev.id]}>
+								<li class="live-row {flashIds[ev.id] ? 'row-flash' : ''}">
 									<span class="live-time mono num">
 										{formatClock(ev.received_at_ms, prefs.timestampDisplay)}
 									</span>
@@ -659,14 +659,6 @@
 		align-items: flex-end;
 		gap: 0;
 		text-align: right;
-	}
-
-	.dot {
-		background: var(--color-accent);
-	}
-
-	.dot.off {
-		background: var(--color-ink-soft);
 	}
 
 	:global(.row-flash) {

@@ -7,6 +7,6 @@
 	let segments = $derived(value.split('/'));
 </script>
 
-<code class:mono>
+<code class={mono ? 'mono' : ''}>
 	{#each segments as segment, i (i)}{#if i > 0}/<wbr />{/if}{segment}{/each}
 </code>

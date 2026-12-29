@@ -38,6 +38,7 @@ Requirements: `blood` 0.0.25, Node.js 26+/npm, Clang 16+.
 
 ```sh
 # Backend static checks and tests (work without building the console)
+blood pkg fetch      # fetch/verify locked Blood packages (scripts/build.sh does this too)
 blood check
 blood lint
 blood test

@@ -238,6 +238,7 @@
 	// Scoped list shortcuts: active only while focus is inside the list (Settings → Appearance).
 	function onListKeydown(event: KeyboardEvent) {
 		const target = event.target as HTMLElement | null;
+		if (target?.closest('dialog')) return;
 		if (event.key === 'Escape') {
 			if (selectedIds.length > 0) {
 				selected = {};
@@ -276,15 +277,17 @@
 			else if (rowId) openRetry([rowId]);
 		}
 	}
+
+	$effect(() => {
+		const el = rootEl;
+		if (!el) return;
+		const handler = (event: KeyboardEvent) => onListKeydown(event);
+		el.addEventListener('keydown', handler);
+		return () => el.removeEventListener('keydown', handler);
+	});
 </script>
 
-<div
-	class="page"
-	role="region"
-	aria-label="Dead letters"
-	bind:this={rootEl}
-	onkeydown={onListKeydown}
->
+<div class="page" role="region" aria-label="Dead letters" bind:this={rootEl}>
 	<PageHeader
 		title="Dead letters"
 		description={retentionDays
@@ -454,7 +457,7 @@
 
 		<ul class="mobile-cards show-until-wide">
 			{#each items as d (d.id)}
-				<li class="mobile-card" class:is-selected={selected[d.id]}>
+				<li class="mobile-card {selected[d.id] ? 'is-selected' : ''}">
 					<div class="row-nowrap card-row">
 						<label class="card-check-hit">
 							<input

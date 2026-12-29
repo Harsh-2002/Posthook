@@ -2,7 +2,7 @@
 	import { api, errorMessage } from '#lib/api/client.ts';
 	import { hostOf } from '#lib/format.ts';
 	import { watchStream } from '#lib/stores/stream.svelte.ts';
-	import type { Destination, Settings } from '#lib/types.ts';
+	import type { Destination } from '#lib/types.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -16,7 +16,6 @@
 	setTitle('Destinations');
 
 	let destinations = $state.raw<Destination[]>([]);
-	let settings = $state.raw<Settings | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let loaded = false;
@@ -26,13 +25,9 @@
 	async function load(showSkeleton: boolean) {
 		if (showSkeleton) loading = true;
 		try {
-			const [dst, setRes] = await Promise.all([
-				api.destinations.list(),
-				settings ? Promise.resolve(settings) : api.settings.get()
-			]);
+			const dst = await api.destinations.list();
 			if (!mounted) return;
 			destinations = dst.data;
-			settings = setRes;
 			error = null;
 			loaded = true;
 		} catch (err) {
@@ -68,7 +63,6 @@
 			stop();
 		};
 	});
-	void settings;
 </script>
 
 <div class="page">

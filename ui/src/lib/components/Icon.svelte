@@ -125,6 +125,12 @@
 	}
 	let { name, size = 18, class: className = '', strokeWidth = 1.75 }: Props = $props();
 	let shapes = $derived(ICONS[name] ?? ICONS.info);
+	let renderShapes = $derived(
+		shapes.map((shape) => {
+			const { tag, ...attrs } = shape;
+			return { tag, attrs };
+		})
+	);
 </script>
 
 <svg
@@ -141,8 +147,7 @@
 	focusable="false"
 	class={className}
 >
-	{#each shapes as shape, i (i)}
-		{@const { tag, ...attrs } = shape}
-		<svelte:element this={tag} {...attrs} />
+	{#each renderShapes as shape, i (i)}
+		<svelte:element this={shape.tag} {...shape.attrs} />
 	{/each}
 </svg>

@@ -34,6 +34,9 @@ command -v blood >/dev/null 2>&1 || { echo "blood (0.0.25) is required on PATH: 
 
 cd "$REPO_ROOT"
 
+echo "==> Verifying Blood dependencies"
+blood pkg fetch
+
 if [ "$SKIP_UI" != "1" ]; then
 	command -v node >/dev/null 2>&1 || { echo "Node.js 26+ is required on PATH." >&2; exit 1; }
 	command -v npm >/dev/null 2>&1 || { echo "npm is required on PATH." >&2; exit 1; }

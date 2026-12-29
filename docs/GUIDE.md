@@ -374,10 +374,11 @@ roughly 1–1.5 KB per stored event including its body and delivery/attempt rows
 ## Development and verification
 
 ```sh
+blood pkg fetch             # fetch/verify locked Blood packages (also done by scripts/build.sh)
 blood check
 blood test
 blood lint
-./scripts/build.sh          # builds ui/build, embeds assets, produces self-contained ph
+./scripts/build.sh          # verifies packages, builds ui/build, embeds assets, produces self-contained ph
 
 cd ui
 npm run check

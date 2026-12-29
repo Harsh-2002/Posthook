@@ -455,6 +455,7 @@
 	// Scoped list shortcuts: active only while focus is inside the event list (Settings → Appearance).
 	function onListKeydown(event: KeyboardEvent) {
 		const target = event.target as HTMLElement | null;
+		if (target?.closest('dialog')) return;
 		if (event.key === 'Escape') {
 			if (selectedIds.length > 0) {
 				selected = {};
@@ -495,15 +496,17 @@
 			bulkOpen = true;
 		}
 	}
+
+	$effect(() => {
+		const el = rootEl;
+		if (!el) return;
+		const handler = (event: KeyboardEvent) => onListKeydown(event);
+		el.addEventListener('keydown', handler);
+		return () => el.removeEventListener('keydown', handler);
+	});
 </script>
 
-<div
-	class="events-panel"
-	role="region"
-	aria-label="Events"
-	bind:this={rootEl}
-	onkeydown={onListKeydown}
->
+<div class="events-panel" role="region" aria-label="Events" bind:this={rootEl}>
 	{#if testError}
 		<Alert tone="danger">{testError}</Alert>
 	{/if}
@@ -694,7 +697,7 @@
 			</Alert>
 		{/if}
 
-		<div class="workspace" class:split={isWide && !!activeEventId}>
+		<div class={isWide && activeEventId ? 'workspace split' : 'workspace'}>
 			<div class="list-pane">
 				<!-- Desktop table -->
 				<div class="table-wrap hide-until-wide">
@@ -722,8 +725,7 @@
 						<tbody>
 							{#each events as ev (ev.id)}
 								<tr
-									class:is-active={activeEventId === ev.id}
-									class:row-flash={flashIds[ev.id]}
+									class={`${activeEventId === ev.id ? 'is-active' : ''} ${flashIds[ev.id] ? 'row-flash' : ''}`.trim()}
 									onclick={(e) => handleRowClick(e, ev)}
 								>
 									<td class="cell-check">
@@ -772,9 +774,7 @@
 				<ul class="mobile-cards show-until-wide">
 					{#each events as ev (ev.id)}
 						<li
-							class="mobile-card"
-							class:is-selected={activeEventId === ev.id}
-							class:row-flash={flashIds[ev.id]}
+							class={`mobile-card ${activeEventId === ev.id ? 'is-selected' : ''} ${flashIds[ev.id] ? 'row-flash' : ''}`.trim()}
 						>
 							<div class="card-row">
 								<label class="card-check-hit">

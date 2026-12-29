@@ -702,10 +702,6 @@
 		font-weight: var(--weight-medium);
 	}
 
-	.more-kbd {
-		margin-inline-start: auto;
-	}
-
 	/* Tablet rail: 768–1023 */
 	@media (min-width: 768px) and (max-width: 1023px) {
 		.sidebar {

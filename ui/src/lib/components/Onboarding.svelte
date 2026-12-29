@@ -256,6 +256,7 @@
 							<span class="field-label">Send a request with cURL</span>
 							<CopyButton value={curl} text="Copy cURL" label="Copy cURL command" />
 						</div>
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 						<div
 							class="code-well scroll-hidden"
 							tabindex="0"

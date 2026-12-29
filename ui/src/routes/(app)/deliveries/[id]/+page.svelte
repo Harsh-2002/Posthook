@@ -575,26 +575,25 @@
 				</div>
 
 				{#if selectedAttempt}
-					{@const attempt = selectedAttempt}
 					<div class="panel-body stack-lg">
 						<section class="stack-sm">
 							<h3 class="section-title">Request</h3>
 							<p class="mono small break">POST {delivery.destination_url}</p>
 							<p class="xs muted">
-								Started <TimeText ms={attempt.started_at_ms} mode="absolute" zone millis /> ·
-								{attempt.manual ? 'Manual attempt' : 'Automatic attempt'} · Duration {attempt.duration_ms !==
+								Started <TimeText ms={selectedAttempt.started_at_ms} mode="absolute" zone millis /> ·
+								{selectedAttempt.manual ? 'Manual attempt' : 'Automatic attempt'} · Duration {selectedAttempt.duration_ms !==
 								null
-									? formatDuration(attempt.duration_ms)
+									? formatDuration(selectedAttempt.duration_ms)
 									: 'in progress'}
 							</p>
 							<dl class="dl-grid cols-2">
 								<div class="dl-item">
 									<dt>Body size</dt>
-									<dd class="mono">{formatBytes(attempt.request_body_bytes)}</dd>
+									<dd class="mono">{formatBytes(selectedAttempt.request_body_bytes)}</dd>
 								</div>
 								<div class="dl-item">
 									<dt>Body SHA-256</dt>
-									<dd class="mono break">{attempt.request_body_sha256 || '—'}</dd>
+									<dd class="mono break">{selectedAttempt.request_body_sha256 || '—'}</dd>
 								</div>
 							</dl>
 							{#if requestHeaders.length > 0}
@@ -625,16 +624,20 @@
 
 						<section class="stack-sm">
 							<h3 class="section-title">Response</h3>
-							{#if attempt.http_status !== null}
+							{#if selectedAttempt.http_status !== null}
 								<p class="row">
-									<span class="chip chip-{isSuccess(attempt.http_status) ? 'success' : 'danger'}">
+									<span
+										class="chip chip-{isSuccess(selectedAttempt.http_status)
+											? 'success'
+											: 'danger'}"
+									>
 										<Icon
-											name={isSuccess(attempt.http_status) ? 'check-circle' : 'x-circle'}
+											name={isSuccess(selectedAttempt.http_status) ? 'check-circle' : 'x-circle'}
 											size={13}
 										/>
-										{statusLine(attempt.http_status)}
+										{statusLine(selectedAttempt.http_status)}
 									</span>
-									<span class="small muted">in {formatDuration(attempt.duration_ms)}</span>
+									<span class="small muted">in {formatDuration(selectedAttempt.duration_ms)}</span>
 								</p>
 								{#if responseHeaders.length > 0}
 									<div class="table-wrap">
@@ -653,26 +656,27 @@
 								{/if}
 								<JsonViewer
 									label="Response body"
-									text={attempt.response_body_text}
-									base64={attempt.response_body_base64}
-									fullSize={attempt.response_body_bytes ?? 0}
+									text={selectedAttempt.response_body_text}
+									base64={selectedAttempt.response_body_base64}
+									fullSize={selectedAttempt.response_body_bytes ?? 0}
 									contentType={responseContentType}
 									compact
-									filenameBase="attempt-{delivery.id}-{attempt.attempt_no}-response"
-									hint={attempt.response_truncated
-										? `Response body was truncated to ${formatBytes(attempt.response_body_bytes)} when it was stored.`
+									filenameBase="attempt-{delivery.id}-{selectedAttempt.attempt_no}-response"
+									hint={selectedAttempt.response_truncated
+										? `Response body was truncated to ${formatBytes(selectedAttempt.response_body_bytes)} when it was stored.`
 										: undefined}
 								/>
-							{:else if attempt.error_message || attempt.error_code}
+							{:else if selectedAttempt.error_message || selectedAttempt.error_code}
 								<Alert
 									tone="danger"
-									title={attempt.error_code
-										? attempt.error_code.replaceAll('_', ' ')
+									title={selectedAttempt.error_code
+										? selectedAttempt.error_code.replaceAll('_', ' ')
 										: 'Transport error'}
 								>
 									<div class="stack-sm">
 										<p>
-											{attempt.error_message ?? 'No response was received from the destination.'}
+											{selectedAttempt.error_message ??
+												'No response was received from the destination.'}
 										</p>
 										<p class="small muted">
 											Check the destination URL, that the service is listening, and that it answers
@@ -685,11 +689,18 @@
 							{/if}
 						</section>
 
-						{#if attempt.finished_at_ms}
+						{#if selectedAttempt.finished_at_ms}
 							<p class="xs muted">
-								Finished <TimeText ms={attempt.finished_at_ms} mode="absolute" zone millis />
-								{#if attempt.duration_ms !== null}· took {formatDuration(attempt.duration_ms)}{/if}
-								· Attempt ID <span class="mono">{attempt.id}</span>
+								Finished <TimeText
+									ms={selectedAttempt.finished_at_ms}
+									mode="absolute"
+									zone
+									millis
+								/>
+								{#if selectedAttempt.duration_ms !== null}· took {formatDuration(
+										selectedAttempt.duration_ms
+									)}{/if}
+								· Attempt ID <span class="mono">{selectedAttempt.id}</span>
 							</p>
 						{/if}
 					</div>

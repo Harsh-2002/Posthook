@@ -40,7 +40,7 @@
 	{/if}
 	<div class="head-row">
 		<div class="head-text">
-			<h1 class="page-title" class:sr-only={titleHidden}>{title}</h1>
+			<h1 class="page-title {titleHidden ? 'sr-only' : ''}">{title}</h1>
 			{#if description}<p class="page-desc">{description}</p>{/if}
 			{#if meta}<div class="page-meta">{@render meta()}</div>{/if}
 		</div>

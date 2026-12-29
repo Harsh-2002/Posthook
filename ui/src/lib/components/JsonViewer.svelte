@@ -295,6 +295,7 @@
 		{#if downloadError}
 			<p class="field-error" role="alert">{downloadError}</p>
 		{/if}
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div
 			class="code-well viewer-well {compact ? 'compact' : ''} {wrap && decoded.kind === 'text'
 				? 'wrap'
