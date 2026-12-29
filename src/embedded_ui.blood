@@ -1,0 +1,23 @@
+namespace posthook
+
+// Stub committed to git so `blood check` / `blood test` work before the console is built.
+// `scripts/build.sh` replaces this file with generated asset data for the build and restores
+// this stub afterwards, producing a self-contained `ph` binary.
+
+pub struct EmbeddedUiAsset {
+    pub content_type: str,
+    pub data: str,
+}
+
+pub fn embedded_ui_available() -> bool {
+    false
+}
+
+pub fn embedded_ui_csp() -> str {
+    ""
+}
+
+pub fn embedded_ui_asset(path: str) -> Option<EmbeddedUiAsset> {
+    let _ = path
+    .None
+}

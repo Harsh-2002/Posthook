@@ -34,7 +34,7 @@ production.
 | `/setup`, `/login`                                         | First-run owner creation; sign in (`?next=`, `?expired=1`). Bare layout.                                                                                                                                                                                                                                                                        |
 | `/`                                                        | Overview, or first-run onboarding when there are zero endpoints.                                                                                                                                                                                                                                                                                |
 | `/endpoints`                                               | Endpoint list + create dialog (one-time secret reveal).                                                                                                                                                                                                                                                                                         |
-| `/endpoints/[id]`                                          | Endpoint workspace. Tabs: **Events** (filters, live tail, selection, bulk replay, split inspector at ≥1200px with `?event=`) and **Routes** (list + inline editor with filter builder and `/filters/preview` test). Header actions: Send test event, Edit (general, verification, rotate secret, delete with typed slug confirm), Pause/Resume. |
+| `/endpoints/[id]`                                          | Endpoint workspace. Tabs: **Events** (filters, live tail, selection, bulk replay, split inspector at ≥1200px with `?event=`) and **Routes** (list + inline editor with filter builder and `/filters/preview` test). Header actions: Send test event, Edit (name, verification, rotation, tolerance), Pause/Resume, Delete (confirmation; removes routes/events/deliveries). The ingress URL is generated automatically and is not editable. |
 | `/events/[id]`                                             | Standalone event inspector (`?back=` safe relative path).                                                                                                                                                                                                                                                                                       |
 | `/destinations`, `/destinations/new`, `/destinations/[id]` | Destination list, create form, edit form with extra headers, timeout override, rotate secret, send test request, pause/resume, delete.                                                                                                                                                                                                          |
 | `/deliveries`, `/deliveries/[id]`                          | Delivery queue with filters and live updates; detail with attempt timeline, request/response snapshots, Retry now, Send again (confirm), Stop retries (confirm).                                                                                                                                                                                |
@@ -60,7 +60,7 @@ src/
     api/client.ts            typed fetch wrapper, CSRF, error normalization, 401 hook
     types.ts                 API contract types (snake_case, Unix ms timestamps)
     format.ts, json.ts       timestamp/byte/duration formatting, JSON tokenizer, hex dump, query parser
-    validation.ts, curl.ts   slug/URL/header/filter validation, cURL builder
+    validation.ts, curl.ts   URL/header/filter validation, cURL builder
     download.ts              sanitized downloads and clipboard with fallback
     title.ts
     stores/                  session, prefs (theme + client prefs), toasts, pwa, stream
@@ -92,36 +92,35 @@ debounceMs)`; the connection opens when the first subscriber mounts, closes afte
 unmounts, and `EventSource` reconnects automatically. There is no API polling; the only interval
 left in the app is the display clock in `TimeText.svelte`.
 
-- **Frames:** `ready` (connect/reconnect), `event.received` (full `EventSummary` payload) and
-  `delivery.updated` (`{id, event_id, endpoint_id, status}`). `watchStream` always includes
-  `ready`/`resync` so subscribers can refresh after a reconnect.
-- **Event tail:** `EventsPanel` prepends `event.received` payloads directly without a fetch; when
-  paused it buffers them as `N new` and flushes on Resume. `Pause`/`Resume` and
-  `p:`/`r:`/`x:`/`j`/`k` shortcuts are unchanged.
+- **Frames:** `ready` (connect/reconnect), `resync`, `event.received` (full `EventSummary` payload),
+  `delivery.updated` (`{id, event_id, endpoint_id, status}`) and `config.updated`. `watchStream`
+  always includes `ready`/`resync` so subscribers can refresh after a reconnect.
+- **Event tail:** `EventsPanel` prepends `event.received` payloads directly without a fetch. There is
+  no manual Live/Pause control, pause buffer or “updated at” clock; list shortcuts are `j`/`k`/`x`/`r`.
 - **Other views:** overview, event inspector, delivery detail/list, dead letters, endpoints and
   destinations debounce notifications and refresh from the REST API. Delivery detail selects a
   newly finished attempt and announces it; paginated lists only replace page one.
-- **Connection state:** the shell shows Live, Reconnecting or offline; a failed fetch keeps the
-  existing data and the next `ready`/`resync` frame retries.
+- **Connection state:** no Live label is shown while connected; a warning chip appears only while
+  reconnecting or offline. A failed fetch keeps existing data and the next `ready`/`resync` retries.
 
 ## Build output and Blood integration
 
-`npm run build` writes `ui/build/`:
+`npm run build` writes `ui/build/`. `scripts/build.sh` then embeds every file into `src/embedded_ui.blood` (temporarily) and compiles a standalone `ph`; `POSTHOOK_WEB_DIR` is only a development override:
 
 | Path                                                                                                                                                      | Serve as                                                                                                                                                                                                | Cache-Control                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
 | `build/200.html`                                                                                                                                          | SPA fallback for HTML-accepting `GET`/`HEAD` navigations not owned by Blood (`/api/*`, `/in/*`, `/healthz`, `/readyz`, `/metrics`). There is no `index.html`.                                           | `no-cache`                            |
 | `build/_app/immutable/**`                                                                                                                                 | Hashed JS/CSS/fonts/WOFF2. Missing files here must return `404`, never `200.html`.                                                                                                                      | `public, max-age=31536000, immutable` |
-| `build/theme.js`, `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icons/*`, `manifest.webmanifest`, `offline.html`, `offline.css`, `robots.txt` | Static files with their MIME type (`text/javascript` or `application/javascript`, `text/css`, `font/woff2`, `image/svg+xml`, `image/png`, `application/manifest+json`, `text/html` for `offline.html`). | `public, max-age=3600` (short)        |
+| `build/theme.js`, `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icons/*`, `manifest.webmanifest`, `offline.html`, `offline.css`, `robots.txt` | Embedded/static files with their MIME type (`text/javascript`, `text/css`, `font/woff2`, `image/svg+xml`, `image/png`, `application/manifest+json`, `text/html` for `offline.html`). | `no-cache` |
 | `build/sw.js`                                                                                                                                             | Service worker at root scope. Must be served at `/sw.js` with `no-cache`; bytes change every build (embedded version + precache list).                                                                  | `no-cache`                            |
-| `build/csp-hashes.json`                                                                                                                                   | Build artifact for Blood; not a public route. `{ "scriptHashes": ["'sha256-…'"], "csp": "…" }`.                                                                                                         | —                                     |
+| `build/csp-hashes.json`                                                                                                                                   | Build artifact; `embed-ui.mjs` reads its `csp` value into the binary (also readable as a file).                                                                                                         | —                                     |
 
 Additional Blood routing rules the SPA relies on:
 
 - Blood-owned routes always win: `/api/*` (JSON, `Cache-Control: no-store`, unknown API routes are
   JSON 404s), `/in/*` (ingress; never SPA HTML), `/healthz`, `/readyz`, `/metrics`.
-- `/in/{slug}` is reachable at runtime only from senders, not fetched by the console. Copied ingress
-  URLs come from the API `ingress_url` field.
+- `/in/{path}` is reachable at runtime only from senders, not fetched by the console. Copied ingress
+  URLs come from the API `ingress_url` field and are generated automatically.
 - Non-GET requests to non-API paths return 404/405, never the fallback.
 - `/offline.html` is a self-contained no-JS page that links `/offline.css` (external, so it complies
   with strict `style-src 'self'` CSP).
@@ -129,8 +128,9 @@ Additional Blood routing rules the SPA relies on:
 ### CSP and security headers
 
 `scripts/csp-hashes.mjs` runs after every build and computes the SHA-256 of the inline SvelteKit
-bootstrap script in `200.html`, writing `build/csp-hashes.json`. Blood should read that file at
-startup (or per request) and send the CSP as an HTTP header on HTML and static responses:
+bootstrap script in `200.html`, writing `build/csp-hashes.json`. `scripts/embed-ui.mjs` embeds that CSP string into the binary;
+Blood sends it as an HTTP header on API, HTML and static responses (or reads the file when
+`POSTHOOK_WEB_DIR` is set):
 
 ```http
 Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-<BOOTSTRAP_HASH>'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
@@ -179,9 +179,9 @@ and all payloads render as text nodes from a JSON tokenizer.
 - **SSE, single node.** Live updates use the in-memory SSE hub; there is no `Last-Event-ID`
   replay, so reconnect resyncs through REST. The overview signal strip uses `dead_total`
   (all-time) since the contract has no 24-hour dead count.
-- **Endpoint settings live in the Edit dialog.** Endpoint tabs are **Events · Routes**;
-  general settings, request verification, secret rotation, and deletion are in the Edit dialog
-  opened from the endpoint header rather than a separate Settings tab.
+- **Endpoint settings live in the Edit dialog; deletion is separate.** Endpoint tabs are
+  **Events · Routes**; name, request verification, secret rotation and replay tolerance are in the
+  Edit dialog. Delete is a header button with a confirmation dialog (no slug typing).
 - **Route editor is inline in the Routes tab** (no separate `/routes/new` URLs), and it has no
   unsaved-changes guard. The API's `transform` supports only `original` and `envelope`; header/query
   inclusion toggles are not exposed because the backend contract has no fields for them.
@@ -200,8 +200,8 @@ and all payloads render as text nodes from a JSON tokenizer.
   `beforeunload`). Route and destination forms do not intercept navigation; service worker updates
   are never applied automatically, but the Reload button is not blocked by dirty forms (its copy
   warns that unsaved changes are lost).
-- **Dead-letter bulk delete** uses an explicit confirmation naming the count (no typed phrase);
-  endpoint deletion uses typed-slug confirmation.
+- **Dead-letter bulk delete** and endpoint deletion use explicit confirmation dialogs naming the
+  target and consequences (no typed phrase).
 - **No committed Playwright E2E suite.** Playwright is available as a dev dependency for local browser checks.
 - **Offline behavior:** cold offline navigations use `offline.html`; inside a loaded page the shell
   shows an offline banner and disables nothing beyond what the server rejects, relying on inline

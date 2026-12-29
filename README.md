@@ -22,28 +22,31 @@ This is a v0.1 single-owner MVP. Blood is pre-alpha and its crypto/TLS are unaud
 Build requirements: Linux x86-64 (Haswell/Zen or newer) with Clang 16+ and `blood` 0.0.25 on
 `PATH`; Node.js 26+ with npm for building the console.
 
-The install script builds the console and server, installs both, writes an environment file, and
-— when run as root on a systemd host — installs and starts a hardened `posthook.service`. Re-running
+`scripts/build.sh` builds the Svelte console and embeds every built asset into the Blood binary, so
+the compiled `ph` file is self-contained: server, console, API, management CLI, and assets in one
+executable. At runtime only `ph`, a SQLite database, and its master key are needed.
+
+The install script calls that build, installs the single binary, writes an environment file, and —
+when run as root on a systemd host — installs and starts a hardened `posthook.service`. Re-running
 it keeps your existing database, master key, and env file unless you pass `--force-env`.
 
 ```sh
-# System service (root + systemd): installs to /usr/local, /etc/posthook, /var/lib/posthook
+# System service (root + systemd): installs to /usr/local/bin/ph, /etc/posthook, /var/lib/posthook
 sudo ./scripts/install.sh
 
 # Unprivileged local install: ~/.local/bin/ph, ~/.config/posthook, ~/.local/share/posthook
 ./scripts/install.sh
 ```
 
-Options: `--prefix DIR`, `--lib-dir DIR`, `--data-dir DIR`, `--config-dir DIR`, `--addr ADDR`,
-`--port PORT`, `--base-url URL`, `--user USER`, `--systemd` / `--no-systemd`, `--force-env`,
-`--skip-build`. Run `./scripts/install.sh --help` for details.
+Options: `--prefix DIR`, `--data-dir DIR`, `--config-dir DIR`, `--addr ADDR`, `--port PORT`,
+`--base-url URL`, `--user USER`, `--systemd` / `--no-systemd`, `--force-env`, `--skip-build`. Run
+`./scripts/install.sh --help` for details.
 
 A default root install creates:
 
 | Path | Purpose |
 | --- | --- |
-| `/usr/local/bin/ph` | Server and management CLI binary. |
-| `/usr/local/lib/posthook/ui/` | Built console assets (`POSTHOOK_WEB_DIR`). |
+| `/usr/local/bin/ph` | Self-contained server, console, and CLI binary (no asset directory needed). |
 | `/etc/posthook/posthook.env` | `POSTHOOK_*` environment file (mode `640`). |
 | `/var/lib/posthook/` | SQLite database + generated `<db>.master.key` (keep both backed up). |
 | `/etc/systemd/system/posthook.service` | Runs `ph serve` as the `posthook` system user. |
@@ -84,27 +87,24 @@ dead letters, settings, and API key features — **only the authentication layer
 ## Run from source
 
 ```sh
-# 1. Build the console
-cd ui
-npm ci
-npm run build
+# Build console + embed assets + compile self-contained binary
+./scripts/build.sh
 
-# 2. Build the server (from the repository root)
-cd ..
-blood build posthook.main -o ph
-
-# 3. Run
+# Run with no external web directory
 mkdir -p data
 POSTHOOK_ADDR=127.0.0.1 POSTHOOK_PORT=8787 \
-POSTHOOK_DB=./data/posthook.db POSTHOOK_WEB_DIR=./ui/build \
+POSTHOOK_DB=./data/posthook.db \
 POSTHOOK_BASE_URL=http://127.0.0.1:8787 \
 ./ph
 ```
 
+`scripts/build.sh --skip-ui` reuses an existing `ui/build`. For fast frontend iteration only, set
+`POSTHOOK_WEB_DIR=./ui/build` to serve files from disk instead of the embedded copy. `blood check`,
+`blood test`, and `blood lint` work without rebuilding the console; `scripts/build.sh` is the
+canonical binary build.
+
 Open the URL and finish first-run setup at `/setup`, then create an endpoint and send a request to
-its generated ingress URL. `blood run` works the same way (`POSTHOOK_*` env). Run
-`cd ui && npm run check && npm run test:unit` for frontend checks; `blood check`, `blood test`,
-`blood lint`, and `blood build` for the backend.
+its generated ingress URL. Frontend checks: `cd ui && npm run check && npm run test:unit`.
 
 ## Configuration
 
@@ -113,7 +113,7 @@ its generated ingress URL. `blood run` works the same way (`POSTHOOK_*` env). Ru
 | `POSTHOOK_ADDR` | `127.0.0.1` | Listen IPv4 address (`0.0.0.0` for all interfaces). |
 | `POSTHOOK_PORT` | `8787` | Listen port. |
 | `POSTHOOK_DB` | `posthook.db` | SQLite database path. WAL files appear alongside it. |
-| `POSTHOOK_WEB_DIR` | `ui/build` | Static console build directory. |
+| `POSTHOOK_WEB_DIR` | unset (embedded console) | Optional development override to serve static files from a directory instead of the embedded console. |
 | `POSTHOOK_BASE_URL` | `http://127.0.0.1:<port>` | Externally reachable origin, used on first start to seed Settings → Base URL. Later changes go through Settings. |
 | `POSTHOOK_PUBLIC` | `0` | Set `1`/`true` for public mode: no authentication, no setup, no CSRF. `POSTHOOK_ACCESS=public` is also accepted. |
 | `POSTHOOK_MASTER_KEY` | generated file `<db>.master.key` | 32-byte key, base64 or base64url. Encrypts endpoint/destination secrets and extra headers at rest. Back it up separately from the database. |
@@ -212,22 +212,24 @@ Output is JSON so it composes with shell tooling and `jq`. Global options: `--ur
 - **CLI:** management CLI on the same binary for status, endpoints, events, replays, deliveries,
   dead letters, routes, destinations, API keys, settings, generic API calls, and ingress test sends;
   works in public mode without keys and in private mode with scoped API keys.
-- **Operations:** `/healthz`, `/readyz`, security headers with CSP hashes generated from the build
-  (`ui/build/csp-hashes.json`), static SPA fallback to `200.html`, retention purge for expired
+- **Operations:** one embedded-console binary, `/healthz`, `/readyz`, security headers with CSP
+  hashes generated from the build, static SPA fallback to `200.html`, retention purge for expired
   events and dead letters (background tick), graceful shutdown draining up to 5 s.
 
 ## Architecture
 
 ```
 ui/ (SvelteKit 3 SPA) ──build──► ui/build (200.html + _app/immutable + assets)
-                                      │ served by
+                                      │ scripts/embed-ui.mjs + scripts/build.sh
+                                      ▼
+     src/embedded_ui.blood (build-time generated) ──► self-contained ph binary
 Blood binary: src/main.blood ── http.Exchange (src/web.blood) + SseHub.Memory
-   ├── /in/{slug}      → ingest.blood: verify signature → store_event transaction → 202
+   ├── /in/{path}      → ingest.blood: verify signature → store_event transaction → 202
    │                      └─ publishes event.received
    ├── /api/v1/stream  → SSE subscription (src/stream.blood topic); ready + live frames
    ├── /api/v1/*       → api*.blood: session/API-key auth → scope + CSRF → handlers
    ├── /healthz,/readyz
-   └── everything else → static files, SPA fallback
+   └── everything else → embedded console assets, SPA fallback
 SQLite (WAL, sql.sqlite/bsqlite): 12 tables (see src/db.blood SCHEMA_V1)
 Worker pool (src/delivery.blood): claim fenced due deliveries → HTTP attempt → finish/backoff
    └─ publishes delivery.updated on queue/attempt/delivery/retry/dead transitions
@@ -238,8 +240,20 @@ Key files under `src/`: `db.blood` (schema + settings + rows), `security.blood` 
 AES-GCM sealing, tokens, URL/SSRF checks), `filters.blood` (filter evaluation + envelope),
 `ingest.blood` (ingress + event transaction), `delivery.blood` (outbound attempts + workers),
 `auth.blood` (sessions + auth), `stream.blood` (SSE publishers), `api*.blood` (management API),
-`web.blood` (Exchange routes + static), `cli.blood` (management CLI), `main.blood` (config, wiring). See
+`web.blood` (Exchange routes + embedded/static files), `cli.blood` (management CLI), `main.blood`
+(config, wiring), `embedded_ui.blood` (committed stub replaced during `scripts/build.sh`). See
 [`docs/API.md`](./docs/API.md) for the exact JSON API and SSE contract.
+
+### Repository layout
+
+- `src/` — Blood backend (single binary, embedded console, management CLI, tests).
+- `ui/` — SvelteKit 3 operator console source, scripts and PWA assets.
+- `scripts/` — `build.sh` (console + embedded single binary), `embed-ui.mjs` (asset generator),
+  `install.sh` (local or systemd deployment).
+- `docs/` — API reference and README screenshot.
+- `PRODUCT.md`, `DESIGN.md`, `SECURITY.md`, `AGENTS.md` — product, design system, security policy
+  and AI-agent working instructions.
+- Generated/ignored: `ui/build/`, `ph`, `.svelte-kit/`, `node_modules/`, `data/`, databases, keys.
 
 ## Performance and footprint
 
@@ -258,11 +272,11 @@ build, up to 22k events; numbers are indicative and exclude public-internet late
 | 5,000 event-list reads, 32 concurrent | 2,076 req/s; p50 14.8 ms, p99 29.8 ms; 0 errors | CPU ~104%; RSS 66 MiB |
 | 200 concurrent SSE clients | ready in 44 ms; broadcast to all 200 in 14 ms; 0 dropped | RSS +0.1 MiB; 200 FDs released on close |
 | 2,000 events delivered to one local signed destination | 2,000 attempts, 0 signature failures; 14.8 s end-to-end send + delivery | CPU ~124% while workers ran; RSS 76 → 82.7 MiB |
-| 2,000 static UI requests, 32 concurrent | 11,327 req/s; p99 13.2 ms | CPU ~153%; RSS 82.7 MiB |
+| 2,000 static UI requests, 32 concurrent (embedded console) | 10,447 req/s; p99 14.2 ms | CPU ~153%; RSS 82.7 MiB |
 | Failing destination: 12 events, `max_attempts=2` | 24 attempts → 12 dead letters in ~1.5 s; retry and stop returned 200 | — |
 | Graceful restart under load | shutdown 0.8 s, restart 55 ms; all event/delivery/attempt counts persisted | RSS 18.4 MiB after restart |
 
-Footprint: `ph` binary **8.9 MB**; `ui/build` **0.65 MB**; fresh DB + WAL + SHM **~245 KB**;
+Footprint: `ph` binary **~9.8 MB** (9.3 MiB) with the console embedded (~643 KB raw assets); fresh DB + WAL + SHM **~245 KB**;
 20,000 events ≈ **19.2 MB DB + 3.7 MB WAL** during load; 22,014 events + 2,012 deliveries/2,024
 attempts ≈ **25.3 MB DB** after graceful checkpoint (WAL 0; up to ~6.8 MB WAL during load). Expect
 roughly 1–1.5 KB per stored event including its body and delivery/attempt rows. Idle RSS is about
@@ -312,7 +326,7 @@ roughly 1–1.5 KB per stored event including its body and delivery/attempt rows
 blood check
 blood test
 blood lint
-blood build posthook.main -o ph
+./scripts/build.sh          # builds ui/build, embeds assets, produces self-contained ph
 
 cd ui
 npm run check
@@ -321,9 +335,13 @@ npm run test:unit
 npm run build
 ```
 
-Deployment notes: run the binary under a supervisor on a private address, put Caddy (TLS) in front,
-set `POSTHOOK_BASE_URL=https://hooks.example.com`, mount the database + master key on persistent storage,
-and back up both. Point `POSTHOOK_WEB_DIR` at `ui/build` from the matching frontend build.
+`blood build posthook.main -o ph` alone compiles with the stub embedded assets (useful for API/CLI
+work only); use `scripts/build.sh` for any binary that should serve the console. Run
+`blood test` for backend behavior/security tests and UI checks for frontend changes.
+
+Deployment notes: run the single binary under a supervisor on a private address, put Caddy (TLS)
+in front, set `POSTHOOK_BASE_URL=https://hooks.example.com`, mount the database + master key on
+persistent storage, and back up both. No console asset directory is required.
 
 ## License
 

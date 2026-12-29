@@ -25,7 +25,16 @@ fn parse_ipv4_host(s: str) -> Option<u32> {
     .Some((vals[0] << 24u32) | (vals[1] << 16u32) | (vals[2] << 8u32) | vals[3])
 }
 
+fn default_csp() -> str {
+    "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+}
+
 fn load_csp(web_dir: str) -> str needs { std.sys.Fs, std.Log } {
+    if web_dir.len() == 0 {
+        let embedded: str = embedded_ui_csp()
+        if embedded.len() > 0 { return embedded }
+        return default_csp()
+    }
     let path: str = "${web_dir}/csp-hashes.json"
     let exists: bool = std.sys.Fs.exists(path.clone()) catch { std.sys.IoError { .. } => false }
     if exists {
@@ -35,7 +44,7 @@ fn load_csp(web_dir: str) -> str needs { std.sys.Fs, std.Log } {
             if cfg.csp.len() > 0 { return cfg.csp }
         }
     }
-    "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    default_csp()
 }
 
 fn env_public_mode() -> bool needs { std.sys.Env } {
@@ -161,11 +170,15 @@ pub fn main() -> u8 {
             let addr: u32 = parse_ipv4_host(addr_text) ?? http.LOOPBACK
             let port: u16 = (std.num.parse_u64(env_or("POSTHOOK_PORT", "8787")) ?? 8787).to_u16()
             let db_path: str = env_or("POSTHOOK_DB", "posthook.db")
-            let web_dir: str = env_or("POSTHOOK_WEB_DIR", "ui/build")
+            let web_dir_env: Option<str> = std.sys.Env.var("POSTHOOK_WEB_DIR")
+            let web_dir: str = if web_dir_env is .Some(d) { d.trim().clone() } else { "" }
             let base_url_env: Option<str> = std.sys.Env.var("POSTHOOK_BASE_URL")
             let master: MasterKey = load_master_key(db_path.clone())?
             let csp: str = load_csp(web_dir.clone())
             let public_mode: bool = env_public_mode()
+            if web_dir.len() == 0 && !embedded_ui_available() {
+                std.sys.Stdio.eprintln("PostHook: console assets are not embedded; build with scripts/build.sh or set POSTHOOK_WEB_DIR")
+            }
             provide { sql.sqlite.Open(db_path.clone(), readers: 4, busy_ms: 5_000, trusted: true) } {
                 let _ = init_db()?
                 configure_sqlite()?

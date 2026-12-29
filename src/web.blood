@@ -24,12 +24,47 @@ fn security_headers(move resp: http.Response, state: AppState, settings: Setting
     r
 }
 
+fn embedded_asset_response(method: http.Method, path: str, asset: EmbeddedUiAsset) -> http.Response {
+    let bytes: Vec<u8> = std.enc.base64_decode_vec(std.bytes.of_str(asset.data.clone()).view_of(), .Standard) catch { std.Malformed { .. } => return api_error(500, "internal_error", "Embedded console asset is invalid.") }
+    let is_asset: bool = path.starts_with("/_app/immutable/")
+    let cache: str = if is_asset { "public, max-age=31536000, immutable" } else { "no-cache" }
+    if method is .Head {
+        let res: http.Response = http.Response.empty(200u16)
+            .with_content_type(asset.content_type.clone())
+            .with_header("Cache-Control", cache)
+        let http.Response { status, content_type, headers, .. } = res
+        let body: http.Body = if bytes.len() > 0 { http.Body.SizedEmpty(bytes.len()) } else { http.Body.Empty }
+        return http.Response { status, content_type, headers, body }
+    }
+    http.Response.bytes(200u16, move bytes)
+        .with_content_type(asset.content_type.clone())
+        .with_header("Cache-Control", cache)
+}
+
+fn serve_embedded_ui(req: http.Request, path: str) -> http.Response needs { std.Log } {
+    let method: http.Method = req.method()
+    let asset_path: str = if path == "/" || path == "/index.html" { "/200.html" } else { path.clone() }
+    let found: Option<EmbeddedUiAsset> = embedded_ui_asset(asset_path)
+    let .Some(asset) = found else {
+        if !path.starts_with("/_app/") && !path.contains(".") {
+            let fallback: Option<EmbeddedUiAsset> = embedded_ui_asset("/200.html")
+            let .Some(index_asset) = fallback else { return api_error(404, "not_found", "Not found.") }
+            return embedded_asset_response(method, path.clone(), index_asset)
+        }
+        return api_error(404, "not_found", "Not found.")
+    }
+    embedded_asset_response(method, path.clone(), asset)
+}
+
 fn serve_ui(req: http.Request, state: AppState) -> http.Response needs { std.sys.Fs, std.Log } {
     let method: http.Method = req.method()
     if !(method is .Get || method is .Head) {
         return api_error(405, "method_not_allowed", "Method not allowed.")
     }
     let path: str = req_path(req)
+    if state.web_dir.len() == 0 {
+        return serve_embedded_ui(req, path)
+    }
     let root: std.path.OsPath = std.path.OsPath.from_str(state.web_dir.clone())
     let is_asset: bool = path.starts_with("/_app/immutable/")
     let cache: str = if is_asset { "public, max-age=31536000, immutable" } else { "no-cache" }
