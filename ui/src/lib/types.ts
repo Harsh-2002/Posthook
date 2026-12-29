@@ -225,6 +225,22 @@ export interface EventPage {
 	next_cursor: string | null;
 }
 
+export interface AuditEntry {
+	id: number;
+	at_ms: number;
+	actor_type: string;
+	actor_id: string | null;
+	action: string;
+	resource_type: string | null;
+	resource_id: string | null;
+	metadata_json: string | null;
+}
+
+export interface AuditPage {
+	data: AuditEntry[];
+	next_cursor: string | null;
+}
+
 export interface EventDetailResponse {
 	event: EventDetail;
 	deliveries: DeliverySummary[];

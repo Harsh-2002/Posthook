@@ -37,11 +37,13 @@ Operators work from a desktop browser, tablet, or phone/PWA installed shell, and
 
 ## Capabilities and Constraints
 
-- Ingress at `/in/{slug}` accepts any HTTP method, stores raw bytes, headers, query, and metadata, and applies PostHook, GitHub, Stripe, or no request verification.
+- Ingress at `/in/{slug}` accepts any HTTP method, stores raw bytes, headers, query, and metadata, and applies PostHook, GitHub, Stripe, or no request verification. Ingress URLs can be rotated (confirmed; old URL 404s immediately) without deleting events or routes.
+- Events support cursor-paginated search across IDs, event type, path, query, raw headers, and body text, plus exact event-type, method, signature, and inclusive time-range filters.
 - Per-endpoint routes support deterministic filters, original/envelope transforms, multi-destination fan-out, replay, and dead-letter recovery.
 - Durable SQLite outbox with exponential backoff, Retry-After handling, attempt history, retention, and single-node operation.
 - Public and private access modes; private mode uses owner sessions, CSRF protection, scoped API keys, and SSE auth.
 - Live updates use a single SSE stream; the hub is in-memory and single-node without `Last-Event-ID` replay.
+- Operations include unauthenticated aggregate Prometheus `/metrics`, a filterable audit log API/console page, and local `ph doctor` database diagnostics.
 - Secrets and API keys are write-only and shown once; payloads render as data only; no runtime third-party requests.
 - Out of scope: multi-tenant SaaS, billing, public status pages, high-volume analytics, and cross-process leadership.
 
@@ -106,7 +108,7 @@ One concept has one name everywhere: navigation, buttons, empty states, API fiel
 
 | Term | Meaning | Identity / notes |
 | --- | --- | --- |
-| **Endpoint** | An inbox with one ingress URL. Belongs to the instance. | `ep_…`; URL `{base_url}/in/{generated-path}`; the path token is generated automatically from the name with a 6-char suffix and is unique per instance. | `{base_url}/in/{slug}`. Anyone with it can send events unless request verification rejects invalid signatures. |
+| **Endpoint** | An inbox with one ingress URL. Belongs to the instance. | `ep_…`; URL `{base_url}/in/{generated-path}`; the path token is generated automatically from the name with a 6-char suffix and is unique per instance; rotating the URL keeps the endpoint, routes, events, deliveries, and secret. | `{base_url}/in/{slug}`. Anyone with it can send events unless request verification rejects invalid signatures. |
 | **Event** | One HTTP request received by an endpoint (method, path, headers, query, body, signature state, size, source address). | `evt_…`; retained per **Event retention** (default 30 days). |
 | **Route** | A rule under one endpoint: filter → transform → one or more destinations. | `rt_…`; enabled routes whose filter matches all receive a copy. |
 | **Destination** | A reusable outbound target URL with its own signing secret, optional extra headers, and optional timeout override. | `dst_…`; referenced by routes; never owns events. |

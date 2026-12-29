@@ -10,7 +10,7 @@ everything from the operator console or API.
   (pure-Blood SQLite, no FFI), Argon2id password hashing, AES-256-GCM secret sealing.
 - **Console:** SvelteKit 3 SPA under `ui/`, built statically and served by the Blood binary.
 - **Product and design contracts:** [`PRODUCT.md`](../PRODUCT.md), [`DESIGN.md`](../DESIGN.md),
-  [`docs/API.md`](./docs/API.md).
+  [`docs/API.md`](./API.md).
 
 This is a v0.1 single-owner MVP. Blood is pre-alpha and its crypto/TLS are unaudited; see
 [Security and limits](#security-and-limits).
@@ -67,8 +67,11 @@ hooks.example.com {
 
 Set `POSTHOOK_BASE_URL=https://hooks.example.com` in `/etc/posthook/posthook.env`, then
 `sudo systemctl restart posthook`. Keep `POSTHOOK_ADDR=127.0.0.1` so the server is only reachable
-through the proxy. Back up the database (`posthook.db*`) and `posthook.db.master.key` separately;
-losing the master key makes stored endpoint/destination secrets unrecoverable.
+through the proxy. Back up the database (`posthook.db` plus any `-wal`/`-shm` files) and
+`posthook.db.master.key` separately; losing the master key makes stored endpoint/destination
+secrets unrecoverable. Bundled SQLite has no online backup/VACUUM INTO helper: for a consistent
+backup, stop PostHook and copy the database files together with the master key (never copy only the
+main file while WAL writes are in flight).
 
 ### Choose a mode
 
@@ -118,9 +121,14 @@ its generated ingress URL. Frontend checks: `cd ui && npm run check && npm run t
 | `POSTHOOK_PUBLIC` | `0` | Set `1`/`true` for public mode: no authentication, no setup, no CSRF. `POSTHOOK_ACCESS=public` is also accepted. |
 | `POSTHOOK_MASTER_KEY` | generated file `<db>.master.key` | 32-byte key, base64 or base64url. Encrypts endpoint/destination secrets and extra headers at rest. Back it up separately from the database. |
 
-CLI: `ph` or `ph serve` runs the server, `ph --version` prints the version, and
+CLI: `ph` or `ph serve` runs the server, `ph --version` prints the version,
 `printf '%s\n' 'new-password' | ph reset-password [username]` resets the owner password and
-revokes all sessions (uses `POSTHOOK_DB`). `ph help` lists the management CLI.
+revokes all sessions (uses `POSTHOOK_DB`), and `ph doctor` inspects the local database named by
+`POSTHOOK_DB` without starting the server, applying migrations, or creating a missing master key.
+`ph doctor` checks database presence, master-key source/presence, `PRAGMA integrity_check`, the
+12 application tables, `schema_migrations` versions/checksums, and row counts; it exits non-zero on
+problems and never prints secrets. Run it with the server stopped or under normal WAL concurrency.
+`ph help` lists the management CLI.
 
 ## CLI
 
@@ -154,6 +162,13 @@ Output is JSON so it composes with shell tooling and `jq`. Global options: `--ur
 `POSTHOOK_URL`, then `POSTHOOK_BASE_URL`, then `http://127.0.0.1:$POSTHOOK_PORT`) and `--api-key`
 (overrides `POSTHOOK_API_KEY`).
 
+Local-only commands (no server or API key; `POSTHOOK_DB` selects the database):
+
+```sh
+ph doctor                                   # read-only database/key/schema/integrity diagnostics
+printf '%s\n' 'new-password' | ph reset-password [username]
+```
+
 ## What is implemented (v0.1)
 
 - **Access modes:** private (default) and public (`POSTHOOK_PUBLIC=1` or `POSTHOOK_ACCESS=public`).
@@ -165,10 +180,12 @@ Output is JSON so it composes with shell tooling and `jq`. Global options: `--ur
   overview, and `/setup`/`/login` redirect there. Tokens are stored hashed; secrets are sealed with
   AES-256-GCM and only revealed once at creation/rotation.
 - **Endpoints:** create/list/get/patch/delete, pause/resume, unique auto-generated `/in/{path}`
-  ingress URLs (no slug to fill in), request verification presets **PostHook**, **GitHub**,
-  **Stripe** and **none**, signing secret generation/rotation with previous-secret grace window,
-  reject-invalid toggle, synthetic test-event endpoint. Deleting an endpoint permanently removes
-  its routes, events, deliveries, and attempts from the header Delete action with confirmation.
+  ingress URLs (no slug to fill in) with one-click **Rotate URL** (confirmed, old URL returns 404
+  immediately; routes, events, deliveries, and secret stay), request verification presets
+  **PostHook**, **GitHub**, **Stripe** and **none**, signing secret generation/rotation with
+  previous-secret grace window, reject-invalid toggle, synthetic test-event endpoint. Deleting an
+  endpoint permanently removes its routes, events, deliveries, and attempts from the header Delete
+  action with confirmation.
 - **Ingress:** any method accepted at the endpoint's generated ingress URL; exact raw bytes,
   headers, query, method and
   content type stored; provider signatures verified in constant time before storage; GitHub
@@ -191,30 +208,42 @@ Output is JSON so it composes with shell tooling and `jq`. Global options: `--ur
   periodic lease recovery; response capture (16 KiB prefix, 256 KiB client cap); redacted request
   headers snapshot; attempt history; manual retry (bypasses backoff and does not count against
   automatic attempts), stop retries, bulk retry/stop, dead-letter delete.
-- **Events:** cursor-paginated search/filter list, detail with parsed headers/body (UTF-8 text or
-  base64), raw body download, single and bulk replay re-evaluating current routes and skipping
-  active duplicates by default.
+- **Events:** cursor-paginated search/filter list with case-insensitive full-text search across ID,
+  external ID, event type, path, query, headers, and body text (`q`), exact `event_type`, method,
+  signature state, and inclusive `from_ms`/`to_ms` bounds; detail with parsed headers/body (UTF-8
+  text or base64), raw body download, single and bulk replay re-evaluating current routes and
+  skipping active duplicates by default. Search is parameterized `LIKE` with escaped `%`/`_`/`!`
+  (no FTS index), bounded to 256 bytes; migration v2 adds `(event_type, received_at_ms)` indexes.
 - **Overview:** real 24-hour counts, queue depth/oldest queued age, needs-attention deliveries, live
   recent events, next retries, busiest endpoints and hourly received/delivered/dead series.
 - **Live updates:** one shared Server-Sent Events connection (`GET /api/v1/stream` via
   `EventSource`) pushes `ready`, `event.received`, `delivery.updated` and `config.updated` frames.
-  The console refreshes affected views on those events (and resyncs after reconnects); there is no
-  API polling and no manual pause control. A connection warning appears only while reconnecting or
-  offline.
+  The console refreshes affected views on those events (and performs a client-side REST resync
+  after reconnects); there is no API polling and no manual pause control. A connection warning
+  appears only while reconnecting or offline.
 - **Settings:** base URL, retention, payload/rate limits, timeouts, retry policy, concurrency, HTTP
   destinations toggle, signing header names, tolerance, rotation grace, require-signing-secret;
   Account password change in private mode (keeps the current session, signs out other sessions).
 - **Console:** Signal Ledger design system (light/dark, responsive desktop/tablet/phone, inline SVG
   icons, locally bundled Barlow + IBM Plex Mono), setup/login, onboarding, overview, endpoints and
-  event inspector, route/filter editor, destinations, deliveries/attempts, dead letters, API keys,
-  settings, keyboard shortcuts, offline banner and safe shell service worker.
-  Public mode opens directly and hides setup/login/sign-out without showing mode labels in the console.
+  event inspector with URL-synced search/event-type/time filters, route/filter editor with filter
+  preview and an unsaved-changes guard, destinations, deliveries/attempts, dead letters,
+  API keys, settings, audit log viewer, keyboard shortcuts, offline banner and safe shell service
+  worker. Rotate-URL and delete actions require confirmation. Public mode opens directly and hides
+  setup/login/sign-out without showing mode labels in the console.
 - **CLI:** management CLI on the same binary for status, endpoints, events, replays, deliveries,
-  dead letters, routes, destinations, API keys, settings, generic API calls, and ingress test sends;
-  works in public mode without keys and in private mode with scoped API keys.
-- **Operations:** one embedded-console binary, `/healthz`, `/readyz`, security headers with CSP
-  hashes generated from the build, static SPA fallback to `200.html`, retention purge for expired
-  events and dead letters (background tick), graceful shutdown draining up to 5 s.
+  dead letters, routes, destinations, API keys, settings, generic API calls, ingress test sends,
+  local `doctor` diagnostics, and `reset-password`; works in public mode without keys and in private
+  mode with scoped API keys.
+- **Audit log:** `GET /api/v1/audit` filters by action, actor type, resource type/ID, and time
+  range; the console has a dedicated **Audit log** page under Configure/More that refreshes on
+  configuration SSE updates. Audit writes are best-effort and metadata never includes secrets,
+  tokens, or ingress slugs.
+- **Operations:** one embedded-console binary, `/healthz`, `/readyz`, unauthenticated aggregate
+  Prometheus `/metrics`, security headers with CSP hashes generated from the build, static SPA
+  fallback to `200.html`, migration v2 search/audit indexes, retention purge for expired events and
+  dead letters (background tick), graceful shutdown draining up to 5 s, `ph doctor`, GitHub Actions
+  CI, and `scripts/smoke.sh` embedded-binary smoke tests.
 
 ## Architecture
 
@@ -228,9 +257,10 @@ Blood binary: src/main.blood ── http.Exchange (src/web.blood) + SseHub.Memor
    │                      └─ publishes event.received
    ├── /api/v1/stream  → SSE subscription (src/stream.blood topic); ready + live frames
    ├── /api/v1/*       → api*.blood: session/API-key auth → scope + CSRF → handlers
-   ├── /healthz,/readyz
+   ├── /healthz,/readyz,/metrics → health and aggregate Prometheus metrics
    └── everything else → embedded console assets, SPA fallback
-SQLite (WAL, sql.sqlite/bsqlite): 12 tables (see src/db.blood SCHEMA_V1)
+SQLite (WAL, sql.sqlite/bsqlite): 12 application tables + schema_migrations
+   (src/db.blood: SCHEMA_V1 frozen; migration v2 adds search/audit indexes)
 Worker pool (src/delivery.blood): claim fenced due deliveries → HTTP attempt → finish/backoff
    └─ publishes delivery.updated on queue/attempt/delivery/retry/dead transitions
 Maintenance task: purge expired events / dead letters every 60 s
@@ -239,17 +269,19 @@ Maintenance task: purge expired events / dead letters every 60 s
 Key files under `src/`: `db.blood` (schema + settings + rows), `security.blood` (HMAC, Argon2id,
 AES-GCM sealing, tokens, URL/SSRF checks), `filters.blood` (filter evaluation + envelope),
 `ingest.blood` (ingress + event transaction), `delivery.blood` (outbound attempts + workers),
-`auth.blood` (sessions + auth), `stream.blood` (SSE publishers), `api*.blood` (management API),
-`web.blood` (Exchange routes + embedded/static files), `cli.blood` (management CLI), `main.blood`
-(config, wiring), `embedded_ui.blood` (committed stub replaced during `scripts/build.sh`). See
-[`docs/API.md`](./docs/API.md) for the exact JSON API and SSE contract.
+`auth.blood` (sessions + auth), `stream.blood` (SSE publishers), `api*.blood` (management API,
+including `api_audit.blood`), `metrics.blood` (Prometheus rendering), `web.blood` (Exchange routes +
+embedded/static files), `cli.blood` (management CLI), `doctor.blood` (local database diagnostics),
+`main.blood` (config, wiring), `embedded_ui.blood` (committed stub replaced during
+`scripts/build.sh`). See [`API.md`](./API.md) for the exact JSON API and SSE contract.
 
 ### Repository layout
 
 - `src/` — Blood backend (single binary, embedded console, management CLI, tests).
 - `ui/` — SvelteKit 3 operator console source, scripts and PWA assets.
 - `scripts/` — `build.sh` (console + embedded single binary), `embed-ui.mjs` (asset generator),
-  `install.sh` (local or systemd deployment).
+  `install.sh` (local or systemd deployment), `smoke.sh` (embedded-binary smoke test).
+- `.github/workflows/ci.yml` — backend checks, console checks/build, and embedded-binary smoke test.
 - `docs/` — API reference and README screenshot.
 - `PRODUCT.md`, `DESIGN.md`, `SECURITY.md`, `AGENTS.md` — product, design system, security policy
   and AI-agent working instructions.
@@ -297,9 +329,18 @@ roughly 1–1.5 KB per stored event including its body and delivery/attempt rows
   by the HTTP client and not pinned/checked against private ranges. Treat destination creation as
   an owner-only trusted action until that is hardened.
 - **Rate limits:** ingress rate limiting is in-memory per endpoint (resets on restart), and
-  login/setup/password-change attempts are rate limited per process. API-key `last_used_at` is
-  updated at most once per minute per key; sessions idle-expire after 7 days of inactivity
-  (sliding) and always expire after 30 days.
+  login/setup/password-change attempts are rate limited per process. There are no per-IP/global
+  rate limits or per-route retry overrides. API-key `last_used_at` is updated at most once per
+  minute per key; sessions idle-expire after 7 days of inactivity (sliding) and always expire after
+  30 days.
+- **Search and audit:** full-text event search uses parameterized `LIKE` over the ordered candidate
+  window (including raw headers JSON and body text), not an FTS index; query terms are limited to
+  256 bytes and wildcard characters are escaped. Audit entries are best-effort, unfiltered metadata
+  is `{}`, no secrets/slugs are written, and there is no automatic audit-log retention purge.
+- **Metrics:** `GET /metrics` is unauthenticated in both modes by design and exposes only aggregate
+  counts/ages plus build version and mode (no IDs, slugs, URLs, or secrets). Protect it at the
+  reverse proxy if that metadata is sensitive. `ph doctor` is local-only, reads the database
+  without migrating, checks for the master key without creating one, and prints no secret values.
 - **Live stream:** SSE is an in-memory hub inside the single process (no cross-process fan-out, no
   `Last-Event-ID` replay). On reconnect the console resyncs through the REST API; events arriving
   while disconnected are not replayed over the stream.
@@ -339,9 +380,17 @@ npm run build
 work only); use `scripts/build.sh` for any binary that should serve the console. Run
 `blood test` for backend behavior/security tests and UI checks for frontend changes.
 
+After `./scripts/build.sh`, `./scripts/smoke.sh ./ph` (optionally pass a port) starts the binary
+with a temporary database and no `POSTHOOK_WEB_DIR`, then checks the embedded console/CSP/PWA, CLI,
+SSE ready frame, ingress, full-text/header search, event-type and time filters, URL rotation, audit
+API, Prometheus metrics, and offline `ph doctor`. CI (`.github/workflows/ci.yml`) runs backend
+`blood check`/`lint`/`test`, console `check`/`lint`/`test:unit`/`build` on Node 26, then builds the
+embedded binary and runs the smoke script.
+
 Deployment notes: run the single binary under a supervisor on a private address, put Caddy (TLS)
 in front, set `POSTHOOK_BASE_URL=https://hooks.example.com`, mount the database + master key on
-persistent storage, and back up both. No console asset directory is required.
+persistent storage, and back up both (offline copy with WAL files, or host SQLite backup tooling).
+No console asset directory is required.
 
 ## License
 

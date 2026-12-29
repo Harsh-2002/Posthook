@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (blood check, lint, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache Blood toolchain
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.blood
+            ~/.cache/blood
+          key: blood-0.0.25-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.lock') }}
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Verify toolchain
+        run: blood --version
+      - name: Check
+        run: blood check
+      - name: Lint
+        run: blood lint
+      - name: Test
+        run: blood test
+
+  ui-and-smoke:
+    name: Console, embedded binary, smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache Blood toolchain
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.blood
+            ~/.cache/blood
+          key: blood-0.0.25-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.lock') }}
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install console dependencies
+        working-directory: ui
+        run: npm ci --no-audit --no-fund
+      - name: Console type check
+        working-directory: ui
+        run: npm run check
+      - name: Console lint and format check
+        working-directory: ui
+        run: npm run lint
+      - name: Console unit tests
+        working-directory: ui
+        run: npm run test:unit
+      - name: Build console
+        working-directory: ui
+        run: npm run build
+      - name: Build self-contained binary
+        run: ./scripts/build.sh --skip-ui -o "$RUNNER_TEMP/ph"
+      - name: Smoke test embedded binary
+        run: ./scripts/smoke.sh "$RUNNER_TEMP/ph" 18787

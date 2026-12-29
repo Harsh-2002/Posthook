@@ -6,6 +6,7 @@ import type {
 	BulkResult,
 	DeleteResult,
 	DeliveryDetailResponse,
+	AuditPage,
 	DeliverySummary,
 	Destination,
 	DestinationCreateInput,
@@ -307,6 +308,13 @@ export const api = {
 				{ method: 'POST', body: secret ? { secret } : {} }
 			);
 		},
+		rotateUrl(id: string, options?: RequestOptions) {
+			return request<{ endpoint: Endpoint }>(`/endpoints/${encodeURIComponent(id)}/rotate-url`, {
+				...options,
+				method: 'POST',
+				body: {}
+			});
+		},
 		testEvent(id: string, body?: unknown) {
 			return request<TestEventResult>(`/endpoints/${encodeURIComponent(id)}/test-event`, {
 				method: 'POST',
@@ -413,9 +421,12 @@ export const api = {
 		list(
 			params: {
 				endpoint_id?: string;
+				event_type?: string;
 				method?: string;
 				signature_state?: string;
 				q?: string;
+				from_ms?: number;
+				to_ms?: number;
 				limit?: number;
 				cursor?: string | null;
 			} = {},
@@ -501,6 +512,23 @@ export const api = {
 	overview: {
 		get(options?: RequestOptions) {
 			return request<Overview>('/overview', options);
+		}
+	},
+	audit: {
+		list(
+			params: {
+				action?: string;
+				actor_type?: string;
+				resource_type?: string;
+				resource_id?: string;
+				from_ms?: number;
+				to_ms?: number;
+				limit?: number;
+				cursor?: string | null;
+			} = {},
+			options?: RequestOptions
+		) {
+			return request<AuditPage>('/audit', { ...options, query: params });
 		}
 	},
 	apiKeys: {

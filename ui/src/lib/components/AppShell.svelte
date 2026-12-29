@@ -33,7 +33,8 @@
 	];
 	const configure: NavItem[] = [
 		{ href: '/destinations', label: 'Destinations', icon: 'destinations' },
-		{ href: '/api-keys', label: 'API keys', icon: 'api-keys' }
+		{ href: '/api-keys', label: 'API keys', icon: 'api-keys' },
+		{ href: '/audit', label: 'Audit log', icon: 'clock' }
 	];
 
 	let pathname = $derived(page.url.pathname);
@@ -58,7 +59,9 @@
 	}
 
 	let moreActive = $derived(
-		['/dead-letters', '/destinations', '/api-keys', '/settings'].some((p) => pathname.startsWith(p))
+		['/dead-letters', '/destinations', '/api-keys', '/audit', '/settings'].some((p) =>
+			pathname.startsWith(p)
+		)
 	);
 
 	let deadLinkCount = $derived(deadCount);
@@ -382,6 +385,14 @@
 			onclick={() => (moreOpen = false)}
 		>
 			<Icon name="api-keys" size={18} /> API keys
+		</a>
+		<a
+			class="more-row"
+			href="/audit"
+			aria-current={isActive('/audit') ? 'page' : undefined}
+			onclick={() => (moreOpen = false)}
+		>
+			<Icon name="clock" size={18} /> Audit log
 		</a>
 		<a
 			class="more-row"

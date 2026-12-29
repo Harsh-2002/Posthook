@@ -34,9 +34,13 @@ Frames (`event:` name, `id:`, JSON `data:`):
 - `delivery.updated` — a delivery changed state; `data` is
   `{id, event_id, endpoint_id, status}` with `status` in `queued`, `attempting`, `retrying`,
   `delivered`, `dead`.
+- `config.updated` — endpoint, route, destination, API key, or settings configuration changed;
+  `data: {}`.
 
 The server sends a heartbeat comment every 15 s and does not replay missed frames from
-`Last-Event-ID`; clients resync from the REST API on reconnect and ignore unknown event names.
+`Last-Event-ID`. After `ready` or an automatic reconnect the console performs a client-side
+**resync** by refetching the affected views from the REST API (`resync` is not a server frame);
+clients ignore unknown event names.
 
 ## Session / setup
 
@@ -67,9 +71,13 @@ Password minimum 12 characters. Session cookie is `HttpOnly; SameSite=Lax; Path=
 - `PATCH /api/v1/endpoints/{id}` partial `{name?, verification_preset?, reject_invalid?, replay_tolerance_s?, paused?}` → `{endpoint: Endpoint}`
 - `DELETE /api/v1/endpoints/{id}` → 204; permanently deletes the endpoint and its routes, events, deliveries, and attempts.
 - `POST /api/v1/endpoints/{id}/rotate-secret` `{secret?}` → `{endpoint: Endpoint, secret: string}`
+- `POST /api/v1/endpoints/{id}/rotate-url` `{}` → `{endpoint: Endpoint}`; generates a new unique
+  ingress path token. The previous ingress URL stops resolving immediately (404). Routes, events,
+  deliveries, and the signing secret are kept; historical events retain their stored `path`.
 - `POST /api/v1/endpoints/{id}/test-event` `{body?}` → 201 `{id: string}` (synthetic locally-injected event)
 
 `ingress_url` = `{base_url}/in/{slug}`; `slug` is the generated ingress path token, not a user-entered slug.
+Rotating the URL records an `endpoint.rotate_url` audit entry without including either URL token.
 
 ## Destinations
 
@@ -105,7 +113,13 @@ Password minimum 12 characters. Session cookie is `HttpOnly; SameSite=Lax; Path=
 `EventSummary`:
 `{id, endpoint_id, endpoint_slug, endpoint_name, received_at_ms, method, path, query, content_type, signature_state: "verified"|"invalid"|"unverified", signature_preset, event_type, external_id: string|null, body_size, duplicate_count, delivery_count, delivered_count, dead_count}`
 
-- `GET /api/v1/events?endpoint_id=&method=&signature_state=&q=&limit=&cursor=` → `{data:[EventSummary], next_cursor}`
+- `GET /api/v1/events?endpoint_id=&event_type=&method=&signature_state=&q=&from_ms=&to_ms=&limit=&cursor=` → `{data:[EventSummary], next_cursor}`
+  - `q` (max 256 bytes) searches `id`, `external_id`, `event_type`, `path`, `query`, raw
+    `headers_json`, and body text case-insensitively as a substring. `%` and `_` are literal
+    characters, not wildcards.
+  - `event_type` is an exact match (for example `push` or `invoice.paid`).
+  - `from_ms` and `to_ms` are inclusive Unix-millisecond bounds on `received_at_ms`; invalid numbers
+    or `from_ms > to_ms` return `400 invalid_filter`.
 - `GET /api/v1/events/{id}` → `{event: EventDetail, deliveries:[DeliverySummary]}`
   `EventDetail` = EventSummary fields + `{headers: [[name,value],...], body_text: string|null, body_base64: string|null, body_encoding: "utf8"|"base64", idempotency_kind, idempotency_key, body_sha256, last_duplicate_at_ms}`
 - `GET /api/v1/events/{id}/body` → raw event body bytes with original `Content-Type`
@@ -141,3 +155,36 @@ Password minimum 12 characters. Session cookie is `HttpOnly; SameSite=Lax; Path=
 - `GET /api/v1/api-keys` → `{data:[ApiKey]}`
 - `POST /api/v1/api-keys` `{name, preset?: "read"|"operator"|"admin", scopes?: [string], expires_in_days?: 30|90|365|null}` → 201 `{api_key: ApiKey, token: string}` (token shown once)
 - `POST /api/v1/api-keys/{id}/revoke` → `{api_key: ApiKey}`
+
+## Audit log
+
+`AuditEntry`:
+`{id, at_ms, actor_type: "owner"|"api_key"|"public", actor_id: string|null, action, resource_type: string|null, resource_id: string|null, metadata_json: string|null}`
+
+- `GET /api/v1/audit?action=&resource_type=&resource_id=&actor_type=&from_ms=&to_ms=&limit=&cursor=` → `{data:[AuditEntry], next_cursor}`
+
+Entries are ordered newest first (`at_ms DESC, id DESC`). Filters are exact matches except the
+inclusive time bounds; invalid time values or `from_ms > to_ms` return `400 invalid_filter`.
+Actions include `setup`, `login`, `password.change`,
+`endpoint.create/update/delete/rotate_url/rotate_secret/test_event`,
+`destination.create/update/delete/rotate_secret/test`, `destination.pause/resume`,
+`route.create/update/delete`, `event.replay`, `event.replay_bulk`,
+`delivery.retry/stop/retry_bulk/stop_bulk`, `dead_letter.delete`, `api_key.create/revoke`, and
+`settings.update`. Audit writes are best-effort and metadata must never contain secrets, tokens, or
+ingress slugs. The log is not retention-purged automatically.
+
+## Operations endpoints
+
+These endpoints are not under `/api/v1` and require no authentication in either mode; they expose
+only aggregate state or build metadata (never IDs, slugs, URLs, payloads, or secrets):
+
+- `GET /healthz` → `{ok: true, version, mode: "private"|"public"}`
+- `GET /readyz` → same shape when the database answers, otherwise `503 not_ready`
+- `GET /metrics` → Prometheus text exposition (`Content-Type: text/plain; version=0.0.4; charset=utf-8`,
+  `Cache-Control: no-store`). Series: `posthook_info{version,mode}`,
+  `posthook_events_stored`, `posthook_events_received_24h`,
+  `posthook_deliveries{status="queued"|"attempting"|"retrying"|"delivered"|"dead"}` (all labels
+  zero-filled), `posthook_oldest_queued_delivery_age_seconds`, `posthook_endpoints`,
+  `posthook_routes_enabled`, and `posthook_destinations`.
+
+All of these responses carry the same security headers as the API and console.

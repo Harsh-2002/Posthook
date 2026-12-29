@@ -31,6 +31,13 @@ may take time.
 - **Destination SSRF:** destination URLs are validated on save, but DNS names are resolved by the
   outbound HTTP client and are not pinned or re-checked against private ranges. Treat destination
   creation as an owner-only trusted action.
+- **Operations endpoints and audit:** `/healthz`, `/readyz`, and aggregate Prometheus `/metrics`
+  are unauthenticated in both modes and expose no IDs, slugs, URLs, or secrets; gate them at the
+  reverse proxy if version/mode/count metadata is sensitive. Audit entries are best-effort and must
+  not contain secrets, tokens, or ingress slugs; there is no automatic audit retention purge.
+  `ph doctor` reads the local database without migrating or creating a missing master key and
+  prints no key values. Stop the server or copy the database together with its WAL files for a
+  consistent backup.
 
 ## Public mode
 

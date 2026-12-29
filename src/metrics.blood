@@ -1,0 +1,88 @@
+namespace posthook
+
+pub struct MetricsData {
+    pub version: str,
+    pub mode: str,
+    pub events_stored: i64,
+    pub received_24h: i64,
+    pub queued: i64,
+    pub attempting: i64,
+    pub retrying: i64,
+    pub delivered: i64,
+    pub dead: i64,
+    pub oldest_queued_age_s: i64,
+    pub endpoints: i64,
+    pub routes_enabled: i64,
+    pub destinations: i64,
+}
+
+pub fn render_metrics(d: MetricsData) -> str {
+    let out: str = std.text.with_capacity(1024)
+    out.push("# HELP posthook_info PostHook build and access mode.\n")
+    out.push("# TYPE posthook_info gauge\n")
+    out.push("posthook_info{version=\"${d.version}\",mode=\"${d.mode}\"} 1\n")
+    out.push("# HELP posthook_events_stored Total stored events.\n")
+    out.push("# TYPE posthook_events_stored gauge\n")
+    out.push("posthook_events_stored ${d.events_stored}\n")
+    out.push("# HELP posthook_events_received_24h Events received in the last 24 hours.\n")
+    out.push("# TYPE posthook_events_received_24h gauge\n")
+    out.push("posthook_events_received_24h ${d.received_24h}\n")
+    out.push("# HELP posthook_deliveries Deliveries by current status.\n")
+    out.push("# TYPE posthook_deliveries gauge\n")
+    out.push("posthook_deliveries{status=\"queued\"} ${d.queued}\n")
+    out.push("posthook_deliveries{status=\"attempting\"} ${d.attempting}\n")
+    out.push("posthook_deliveries{status=\"retrying\"} ${d.retrying}\n")
+    out.push("posthook_deliveries{status=\"delivered\"} ${d.delivered}\n")
+    out.push("posthook_deliveries{status=\"dead\"} ${d.dead}\n")
+    out.push("# HELP posthook_oldest_queued_delivery_age_seconds Age of the oldest queued delivery in seconds.\n")
+    out.push("# TYPE posthook_oldest_queued_delivery_age_seconds gauge\n")
+    out.push("posthook_oldest_queued_delivery_age_seconds ${d.oldest_queued_age_s}\n")
+    out.push("# HELP posthook_endpoints Active endpoints.\n")
+    out.push("# TYPE posthook_endpoints gauge\n")
+    out.push("posthook_endpoints ${d.endpoints}\n")
+    out.push("# HELP posthook_routes_enabled Enabled routes.\n")
+    out.push("# TYPE posthook_routes_enabled gauge\n")
+    out.push("posthook_routes_enabled ${d.routes_enabled}\n")
+    out.push("# HELP posthook_destinations Active destinations.\n")
+    out.push("# TYPE posthook_destinations gauge\n")
+    out.push("posthook_destinations ${d.destinations}\n")
+    out
+}
+
+pub fn metrics_get(state: AppState) -> http.Response needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now: i64 = now_ms()
+    let cutoff: i64 = now - 86_400_000
+    let events_stored: i64 = sql.scalar<i64>("SELECT count(*) FROM events", [])?
+    let received_24h: i64 = sql.scalar<i64>("SELECT count(*) FROM events WHERE received_at_ms >= ?", [sql.int(cutoff)])?
+    let queued: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'queued'", [])?
+    let attempting: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'attempting'", [])?
+    let retrying: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'retrying'", [])?
+    let delivered: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'delivered'", [])?
+    let dead: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'dead'", [])?
+    let oldest: Option<i64> = sql.scalar_opt<i64>("SELECT MIN(next_attempt_at_ms) FROM deliveries WHERE status = 'queued'", [])?
+    let oldest_age_s: i64 = 0
+    if oldest is .Some(t) && now > t {
+        oldest_age_s = (now - t) / 1000
+    }
+    let endpoints: i64 = sql.scalar<i64>("SELECT count(*) FROM endpoints WHERE deleted_at_ms IS NULL", [])?
+    let routes_enabled: i64 = sql.scalar<i64>("SELECT count(*) FROM routes WHERE deleted_at_ms IS NULL AND enabled = 1", [])?
+    let destinations: i64 = sql.scalar<i64>("SELECT count(*) FROM destinations WHERE deleted_at_ms IS NULL", [])?
+    let data: MetricsData = MetricsData {
+        version: state.version.clone(),
+        mode: if state.public_mode { "public" } else { "private" },
+        events_stored,
+        received_24h,
+        queued,
+        attempting,
+        retrying,
+        delivered,
+        dead,
+        oldest_queued_age_s: oldest_age_s,
+        endpoints,
+        routes_enabled,
+        destinations,
+    }
+    http.Response.text(200u16, render_metrics(data))
+        .with_content_type("text/plain; version=0.0.4; charset=utf-8")
+        .with_header("Cache-Control", "no-store")
+}

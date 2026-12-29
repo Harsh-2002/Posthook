@@ -71,6 +71,52 @@ describe('request wrapper', () => {
 		expect(init?.body).toBeUndefined();
 	});
 
+	it('passes event type and time bounds when listing events', async () => {
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(jsonResponse({ data: [], next_cursor: null }));
+		await api.events.list(
+			{
+				endpoint_id: 'ep_1',
+				event_type: 'invoice.paid',
+				from_ms: 1000,
+				to_ms: 2000,
+				q: 'invoice',
+				limit: 25
+			},
+			{ fetch: fetchMock }
+		);
+		const [url] = fetchMock.mock.calls[0];
+		expect(url).toBe(
+			'/api/v1/events?endpoint_id=ep_1&event_type=invoice.paid&from_ms=1000&to_ms=2000&q=invoice&limit=25'
+		);
+	});
+
+	it('rotates an endpoint ingress URL with a POST', async () => {
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(jsonResponse({ endpoint: { id: 'ep_1', slug: 'new-slug' } }));
+		await api.endpoints.rotateUrl('ep_1', { fetch: fetchMock });
+		const [url, init] = fetchMock.mock.calls[0];
+		expect(url).toBe('/api/v1/endpoints/ep_1/rotate-url');
+		expect(init?.method).toBe('POST');
+		expect(init?.body).toBe('{}');
+	});
+
+	it('lists audit entries with filters and no CSRF header', async () => {
+		setCsrfToken('csrf-123');
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(jsonResponse({ data: [], next_cursor: null }));
+		await api.audit.list(
+			{ action: 'endpoint.rotate_url', actor_type: 'owner', limit: 50 },
+			{ fetch: fetchMock }
+		);
+		const [url, init] = fetchMock.mock.calls[0];
+		expect(url).toBe('/api/v1/audit?action=endpoint.rotate_url&actor_type=owner&limit=50');
+		expect((init?.headers as Record<string, string>)['X-Posthook-CSRF']).toBeUndefined();
+	});
+
 	it('posts a password change', async () => {
 		const fetchMock = vi
 			.fn<typeof fetch>()

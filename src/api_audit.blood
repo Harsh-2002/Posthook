@@ -1,0 +1,75 @@
+namespace posthook
+
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct AuditEntry {
+    pub id: i64,
+    pub at_ms: i64,
+    pub actor_type: str,
+    pub actor_id: Option<str>,
+    pub action: str,
+    pub resource_type: Option<str>,
+    pub resource_id: Option<str>,
+    pub metadata_json: Option<str>,
+}
+
+@derive(std.Json)
+pub struct AuditListResponse {
+    pub data: Vec<AuditEntry>,
+    pub next_cursor: Option<str>,
+}
+
+pub fn audit_list(req: http.Request) -> http.Response needs { sql.Db, std.Log } fails { sql.Error } {
+    let limit: u64 = list_limit(req)
+    let offset: u64 = list_offset(req)
+    let from_ms: Option<i64> = .None
+    let to_ms: Option<i64> = .None
+    if query_opt(req, "from_ms") is .Some(raw) {
+        let parsed: i64 = std.num.parse_i64(raw.trim()) ?? return api_error(400, "invalid_filter", "from_ms must be Unix epoch milliseconds.")
+        from_ms = .Some(parsed)
+    }
+    if query_opt(req, "to_ms") is .Some(raw) {
+        let parsed: i64 = std.num.parse_i64(raw.trim()) ?? return api_error(400, "invalid_filter", "to_ms must be Unix epoch milliseconds.")
+        to_ms = .Some(parsed)
+    }
+    if from_ms is .Some(a) && to_ms is .Some(b) && a > b {
+        return api_error(400, "invalid_filter", "from_ms must not be greater than to_ms.")
+    }
+    let q: str = "SELECT id, at_ms, actor_type, actor_id, action, resource_type, resource_id, metadata_json FROM audit_log"
+    let vals: Vec<sql.Val> = []
+    let has_where: bool = false
+    if query_opt(req, "action") is .Some(action) {
+        q.push(" WHERE action = ?")
+        has_where = true
+        vals.push(sql.text(action.trim().clone()))
+    }
+    if query_opt(req, "actor_type") is .Some(actor) {
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        q.push("actor_type = ?")
+        vals.push(sql.text(actor.trim().clone()))
+    }
+    if query_opt(req, "resource_type") is .Some(kind) {
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        q.push("resource_type = ?")
+        vals.push(sql.text(kind.trim().clone()))
+    }
+    if query_opt(req, "resource_id") is .Some(rid) {
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        q.push("resource_id = ?")
+        vals.push(sql.text(rid.trim().clone()))
+    }
+    if from_ms is .Some(ms) {
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        q.push("at_ms >= ?")
+        vals.push(sql.int(ms))
+    }
+    if to_ms is .Some(ms) {
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        q.push("at_ms <= ?")
+        vals.push(sql.int(ms))
+    }
+    q.push(" ORDER BY at_ms DESC, id DESC LIMIT ${limit.to_i64()} OFFSET ${offset.to_i64()}")
+    let rows: Vec<AuditEntry> = sql.query_as<AuditEntry>(q, vals.view_of())?
+    let has_more: bool = rows.len() == limit
+    let next_cursor: Option<str> = if has_more { .Some("${offset + limit}") } else { .None }
+    api_ok(200, AuditListResponse { data: rows, next_cursor })
+}

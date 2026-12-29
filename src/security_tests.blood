@@ -75,5 +75,20 @@ test "migrations and settings roundtrip" {
         let s2: Settings = load_settings()?
         assert s2.max_attempts == 7
         assert s2.base_url == "https://hooks.example.com"
+        let indexes: i64 = sql.scalar<i64>("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN ('idx_events_type_received', 'idx_events_endpoint_type_received', 'idx_audit_action_at', 'idx_audit_resource_at')", [])?
+        assert indexes == 4
+    }
+}
+
+test "rotated ingress slug is fresh and derived from the endpoint name" {
+    provide { std.sys.Random.Live, std.sys.Clock.Live, std.Log.Null, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: MIGRATIONS }) } {
+        let old_slug: str = "demo-old123"
+        let fresh: str = rotated_unique_slug("Demo endpoint", old_slug)?
+        assert fresh != old_slug
+        assert fresh.starts_with("demo-endpoint-")
+        assert !slug_exists(fresh, "")?
+        let second: str = rotated_unique_slug("Demo endpoint", fresh)?
+        assert second != fresh
+        assert !slug_exists(second, "")?
     }
 }

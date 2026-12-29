@@ -55,6 +55,32 @@ test "retry delay growth cap and retry-after" {
     assert retry_delay_ms(1, 30_000, 3_600_000, .None, true, 10) == 33_000
 }
 
+test "event search like pattern escapes wildcards and metrics render" {
+    assert like_escape_pattern("100%_done!") == "%100!%!_done!!%"
+    assert like_escape_pattern("plain") == "%plain%"
+    let d: MetricsData = MetricsData {
+        version: "0.1.0",
+        mode: "private",
+        events_stored: 7,
+        received_24h: 3,
+        queued: 1,
+        attempting: 0,
+        retrying: 2,
+        delivered: 4,
+        dead: 5,
+        oldest_queued_age_s: 12,
+        endpoints: 2,
+        routes_enabled: 3,
+        destinations: 1,
+    }
+    let text: str = render_metrics(d)
+    assert text.contains("posthook_info{version=\"0.1.0\",mode=\"private\"} 1")
+    assert text.contains("posthook_deliveries{status=\"queued\"} 1")
+    assert text.contains("posthook_deliveries{status=\"dead\"} 5")
+    assert text.contains("posthook_oldest_queued_delivery_age_seconds 12")
+    assert !text.contains("secret")
+}
+
 test "url validation rules" {
     assert validate_destination_url("https://hooks.example.com/x", "public", false) is .None
     assert validate_destination_url("https://10.0.0.5/x", "public", false) is .Some(_)

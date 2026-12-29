@@ -413,12 +413,22 @@ textarea::-webkit-scrollbar {
 	flex: 2 1 280px;
 }
 
+.filter-bar .field-compact {
+	flex: 0.8 1 160px;
+}
+
+.filter-bar .field-time {
+	flex: 0 1 200px;
+}
+
 .filter-bar .clear-btn {
 	flex: 0 0 auto;
 }
 
 @media (max-width: 639px) {
 	.filter-bar .field,
+	.filter-bar .field-compact,
+	.filter-bar .field-time,
 	.filter-bar.events-filter .field-select {
 		flex: 1 1 140px;
 	}

@@ -248,6 +248,18 @@ fn generated_unique_slug(name: str) -> str needs { sql.Db, std.sys.Random } fail
     "endpoint-${std.enc.hex_str(random_bytes(4)?.view_of())}"
 }
 
+fn rotated_unique_slug(name: str, old_slug: str) -> str needs { sql.Db, std.sys.Random } fails { sql.Error, std.os.Errno } {
+    let base: str = slugify_base(name)
+    let i: u64 = 0
+    while i < 20 {
+        let suffix: str = std.enc.hex_str(random_bytes(4)?.view_of())
+        let candidate: str = if i < 10 { "$base-$suffix" } else { "endpoint-$suffix" }
+        if candidate != old_slug && !slug_exists(candidate, "")? { return candidate }
+        i += 1
+    }
+    "endpoint-${std.enc.hex_str(random_bytes(8)?.view_of())}"
+}
+
 pub fn endpoints_list() -> http.Response needs { sql.Db } fails { sql.Error } {
     let base_url: str = load_settings()?.base_url
     let rows: Vec<EndpointRow> = sql"SELECT * FROM endpoints WHERE deleted_at_ms IS NULL ORDER BY created_at_ms DESC".query_as<EndpointRow>()?
@@ -364,6 +376,19 @@ pub fn endpoints_delete(_req: http.Request, ctx: AuthCtx, id: str) -> http.Respo
     })?
     audit_best_effort(actor_type_of(ctx), ctx.actor_id, "endpoint.delete", "endpoint", id, "{}")
     no_content()
+}
+
+pub fn endpoints_rotate_url(_req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error, std.os.Errno } {
+    let .Some(row) = endpoint_by_id(id)? else { return api_error(404, "not_found", "Endpoint not found.") }
+    let new_slug: str = rotated_unique_slug(row.name, row.slug)?
+    let now: i64 = now_ms()
+    let _ = sql.exec(
+        "UPDATE endpoints SET slug = ?, updated_at_ms = ? WHERE id = ? AND deleted_at_ms IS NULL",
+        [sql.text(new_slug), sql.int(now), sql.text(id)],
+    )?
+    let fresh: EndpointRow = sql.query_one<EndpointRow>("SELECT * FROM endpoints WHERE id = ?", [sql.text(id)])?
+    audit_best_effort(actor_type_of(ctx), ctx.actor_id, "endpoint.rotate_url", "endpoint", id, "{}")
+    api_ok(200, EndpointEnvelope { endpoint: endpoint_view(fresh, load_settings()?.base_url)? })
 }
 
 pub fn endpoints_rotate_secret(req: http.Request, ctx: AuthCtx, state: AppState, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error, std.os.Errno, std.crypto.AeadError } {

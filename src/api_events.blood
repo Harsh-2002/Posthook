@@ -10,10 +10,53 @@ pub struct EventListResponse {
     pub next_cursor: Option<str>,
 }
 
+pub fn like_escape_pattern(term: str) -> str {
+    let escaped: str = term
+        .trim()
+        .replace("!", "!!")
+        .replace("%", "!%")
+        .replace("_", "!_")
+    "%${escaped}%"
+}
+
 pub fn events_list(req: http.Request) -> http.Response needs { sql.Db, std.Log } fails { sql.Error } {
     let limit: u64 = list_limit(req)
     let offset: u64 = list_offset(req)
-    let index_name: str = if query_opt(req, "endpoint_id").is_some() { "idx_events_endpoint_received" } else { "idx_events_received" }
+    let has_endpoint: bool = query_opt(req, "endpoint_id").is_some()
+    let has_event_type: bool = query_opt(req, "event_type").is_some()
+    let index_name: str = if has_endpoint && has_event_type {
+        "idx_events_endpoint_type_received"
+    } else if has_endpoint {
+        "idx_events_endpoint_received"
+    } else if has_event_type {
+        "idx_events_type_received"
+    } else {
+        "idx_events_received"
+    }
+    let from_ms: Option<i64> = .None
+    let to_ms: Option<i64> = .None
+    if query_opt(req, "from_ms") is .Some(raw) {
+        let parsed: i64 = std.num.parse_i64(raw.trim()) ?? return api_error(400, "invalid_filter", "from_ms must be Unix epoch milliseconds.")
+        from_ms = .Some(parsed)
+    }
+    if query_opt(req, "to_ms") is .Some(raw) {
+        let parsed: i64 = std.num.parse_i64(raw.trim()) ?? return api_error(400, "invalid_filter", "to_ms must be Unix epoch milliseconds.")
+        to_ms = .Some(parsed)
+    }
+    if from_ms is .Some(a) && to_ms is .Some(b) && a > b {
+        return api_error(400, "invalid_filter", "from_ms must not be greater than to_ms.")
+    }
+    let q_term: Option<str> = query_opt(req, "q")
+    let has_search: bool = false
+    if q_term is .Some(raw) {
+        let trimmed: str = raw.trim().clone()
+        if trimmed.len() > 0 {
+            if trimmed.len() > 256 {
+                return api_error(400, "invalid_filter", "Search term must be at most 256 bytes.")
+            }
+            has_search = true
+        }
+    }
     let q: str = "SELECT ${EVENT_COLUMNS} FROM (SELECT e.* FROM events e INDEXED BY ${index_name}"
     let vals: Vec<sql.Val> = []
     let has_where: bool = false
@@ -21,6 +64,11 @@ pub fn events_list(req: http.Request) -> http.Response needs { sql.Db, std.Log }
         q.push(" WHERE e.endpoint_id = ?")
         has_where = true
         vals.push(sql.text(ep))
+    }
+    if query_opt(req, "event_type") is .Some(et) {
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        q.push("e.event_type = ?")
+        vals.push(sql.text(et.trim().clone()))
     }
     if query_opt(req, "method") is .Some(m) {
         if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
@@ -32,13 +80,27 @@ pub fn events_list(req: http.Request) -> http.Response needs { sql.Db, std.Log }
         q.push("e.signature_state = ?")
         vals.push(sql.text(s))
     }
-    if query_opt(req, "q") is .Some(term) {
+    if from_ms is .Some(ms) {
         if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
-        let like: str = "%${term}%"
-        q.push("(e.id LIKE ? OR e.external_id LIKE ? OR e.event_type LIKE ? OR e.path LIKE ?)")
-        vals.push(sql.text(like.clone()))
-        vals.push(sql.text(like.clone()))
-        vals.push(sql.text(like.clone()))
+        q.push("e.received_at_ms >= ?")
+        vals.push(sql.int(ms))
+    }
+    if to_ms is .Some(ms) {
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        q.push("e.received_at_ms <= ?")
+        vals.push(sql.int(ms))
+    }
+    if has_search {
+        if has_where { q.push(" AND ") } else { q.push(" WHERE "); has_where = true }
+        let term: str = q_term ?? ""
+        let like: str = like_escape_pattern(term)
+        q.push("(e.id LIKE ? ESCAPE '!' OR e.external_id LIKE ? ESCAPE '!' OR e.event_type LIKE ? ESCAPE '!' OR e.path LIKE ? ESCAPE '!' OR e.query LIKE ? ESCAPE '!' OR e.headers_json LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM event_bodies b WHERE b.event_id = e.id AND CAST(b.body AS TEXT) LIKE ? ESCAPE '!'))")
+        vals.push(sql.text(like))
+        vals.push(sql.text(like))
+        vals.push(sql.text(like))
+        vals.push(sql.text(like))
+        vals.push(sql.text(like))
+        vals.push(sql.text(like))
         vals.push(sql.text(like))
     }
     q.push(" ORDER BY e.received_at_ms DESC, e.id DESC LIMIT ${limit.to_i64()} OFFSET ${offset.to_i64()}) e JOIN endpoints ep ON ep.id = e.endpoint_id ORDER BY e.received_at_ms DESC, e.id DESC")

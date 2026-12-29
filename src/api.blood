@@ -99,6 +99,10 @@ fn dispatch_api(req: http.Request, state: AppState) -> http.Response needs { sql
         if method is .Post { return filters_preview(req)? }
         return api_error(405, "method_not_allowed", "Method not allowed.")
     }
+    if rel == "audit" {
+        if method is .Get { return audit_list(req)? }
+        return api_error(405, "method_not_allowed", "Method not allowed.")
+    }
 
     if segs.len() > 0 && segs[0] == "endpoints" {
         if segs.len() == 1 {
@@ -115,6 +119,9 @@ fn dispatch_api(req: http.Request, state: AppState) -> http.Response needs { sql
         }
         if segs.len() == 3 && segs[2] == "rotate-secret" && method is .Post {
             return endpoints_rotate_secret(req, ctx, state, id)?
+        }
+        if segs.len() == 3 && segs[2] == "rotate-url" && method is .Post {
+            return endpoints_rotate_url(req, ctx, id)?
         }
         if segs.len() == 3 && segs[2] == "test-event" && method is .Post {
             return endpoints_test_event(req, ctx, id)?

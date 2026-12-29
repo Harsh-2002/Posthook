@@ -5,6 +5,13 @@
 	import { api, errorMessage } from '../api/client.ts';
 	import { prefs } from '../stores/prefs.svelte.ts';
 	import {
+		EVENT_TIME_RANGES,
+		datetimeLocalToMs,
+		parseTimeRange,
+		rangeBounds,
+		type EventTimeRange
+	} from '../timeRange.ts';
+	import {
 		stream,
 		streamStatusLabel,
 		watchStream,
@@ -33,8 +40,13 @@
 	const urlQuery = page.url.searchParams;
 	let qInput = $state(urlQuery.get('q') ?? '');
 	let qDebounced = $state(urlQuery.get('q') ?? '');
+	let eventTypeInput = $state(urlQuery.get('event_type') ?? '');
+	let eventTypeDebounced = $state(urlQuery.get('event_type') ?? '');
 	let method = $state(urlQuery.get('method') ?? '');
 	let sig = $state(urlQuery.get('sig') ?? '');
+	let timeRange = $state<EventTimeRange>(parseTimeRange(urlQuery.get('range')));
+	let fromLocal = $state(urlQuery.get('from') ?? '');
+	let toLocal = $state(urlQuery.get('to') ?? '');
 
 	let events = $state.raw<EventSummary[]>([]);
 	let nextCursor = $state<string | null>(null);
@@ -60,7 +72,9 @@
 	let endpointId = $derived(endpoint.id);
 	let activeEventId = $derived(page.url.searchParams.get('event'));
 	let selectedIds = $derived(Object.keys(selected).filter((id) => selected[id]));
-	let filtersActive = $derived(Boolean(qDebounced || method || sig));
+	let filtersActive = $derived(
+		Boolean(qDebounced || eventTypeDebounced || method || sig || timeRange)
+	);
 	let allSelected = $derived(events.length > 0 && events.every((e) => selected[e.id]));
 	let someSelected = $derived(selectedIds.length > 0 && !allSelected);
 
@@ -77,7 +91,7 @@
 		if (el) el.indeterminate = someSelected;
 	});
 
-	// Debounce the search box.
+	// Debounce the search box and event type input.
 	$effect(() => {
 		const raw = qInput;
 		const timer = setTimeout(() => {
@@ -86,12 +100,31 @@
 		return () => clearTimeout(timer);
 	});
 
+	$effect(() => {
+		const raw = eventTypeInput;
+		const timer = setTimeout(() => {
+			eventTypeDebounced = raw.trim();
+		}, 250);
+		return () => clearTimeout(timer);
+	});
+
+	function filterTimeBounds(): { from_ms?: number; to_ms?: number } {
+		if (timeRange === 'custom') {
+			return { from_ms: datetimeLocalToMs(fromLocal), to_ms: datetimeLocalToMs(toLocal) };
+		}
+		return rangeBounds(timeRange);
+	}
+
 	function filterParams() {
+		const bounds = filterTimeBounds();
 		return {
 			endpoint_id: endpointId,
+			event_type: eventTypeDebounced || undefined,
 			method: method || undefined,
 			signature_state: sig || undefined,
 			q: qDebounced || undefined,
+			from_ms: bounds.from_ms,
+			to_ms: bounds.to_ms,
 			limit: 50
 		};
 	}
@@ -145,6 +178,10 @@
 	function matchesFilters(ev: EventSummary): boolean {
 		if (method && ev.method !== method) return false;
 		if (sig && ev.signature_state !== sig) return false;
+		if (eventTypeDebounced && ev.event_type !== eventTypeDebounced) return false;
+		const bounds = filterTimeBounds();
+		if (bounds.from_ms !== undefined && ev.received_at_ms < bounds.from_ms) return false;
+		if (bounds.to_ms !== undefined && ev.received_at_ms > bounds.to_ms) return false;
 		const q = qDebounced.toLowerCase();
 		if (!q) return true;
 		const hay = `${ev.id} ${ev.external_id ?? ''} ${ev.event_type} ${ev.path}`.toLowerCase();
@@ -184,6 +221,11 @@
 				void syncFromApi();
 				return;
 			}
+			// Full-text search covers headers/body which are not in EventSummary; let the server decide.
+			if (qDebounced) {
+				void syncFromApi();
+				return;
+			}
 			if (ev.endpoint_id !== endpointId || !matchesFilters(ev)) return;
 			if (events.some((e) => e.id === ev.id)) return;
 			markFlash([ev.id]);
@@ -211,10 +253,18 @@
 		const m = method;
 		const s = sig;
 		const q = qDebounced;
+		const et = eventTypeDebounced;
+		const tr = timeRange;
+		const fl = fromLocal;
+		const tl = toLocal;
 		void epId;
 		void m;
 		void s;
 		void q;
+		void et;
+		void tr;
+		void fl;
+		void tl;
 		selected = {};
 		statusMessage = null;
 		let active = true;
@@ -236,8 +286,12 @@
 	// Keep filters in the URL (replace, no navigation or focus change).
 	$effect(() => {
 		const q = qDebounced;
+		const et = eventTypeDebounced;
 		const m = method;
 		const s = sig;
+		const tr = timeRange;
+		const fl = fromLocal;
+		const tl = toLocal;
 		void endpointId;
 		if (firstFilterRun) {
 			firstFilterRun = false;
@@ -247,10 +301,18 @@
 		// `?event=` and must not retrigger this filter-sync effect.
 		const current = window.location.pathname + window.location.search;
 		const url = new URL(window.location.href);
-		for (const key of ['q', 'method', 'sig', 'event']) url.searchParams.delete(key);
+		for (const key of ['q', 'event_type', 'method', 'sig', 'range', 'from', 'to', 'event']) {
+			url.searchParams.delete(key);
+		}
 		if (q) url.searchParams.set('q', q);
+		if (et) url.searchParams.set('event_type', et);
 		if (m) url.searchParams.set('method', m);
 		if (s) url.searchParams.set('sig', s);
+		if (tr) url.searchParams.set('range', tr);
+		if (tr === 'custom') {
+			if (fl) url.searchParams.set('from', fl);
+			if (tl) url.searchParams.set('to', tl);
+		}
 		const target = url.pathname + url.search;
 		if (target !== current) {
 			void goto(target, { replace: true, reset: false });
@@ -265,8 +327,13 @@
 	function clearFilters() {
 		qInput = '';
 		qDebounced = '';
+		eventTypeInput = '';
+		eventTypeDebounced = '';
 		method = '';
 		sig = '';
+		timeRange = '';
+		fromLocal = '';
+		toLocal = '';
 	}
 
 	function selectEvent(id: string) {
@@ -289,8 +356,14 @@
 	function eventHref(id: string) {
 		const params = new URLSearchParams();
 		if (qDebounced) params.set('q', qDebounced);
+		if (eventTypeDebounced) params.set('event_type', eventTypeDebounced);
 		if (method) params.set('method', method);
 		if (sig) params.set('sig', sig);
+		if (timeRange) params.set('range', timeRange);
+		if (timeRange === 'custom') {
+			if (fromLocal) params.set('from', fromLocal);
+			if (toLocal) params.set('to', toLocal);
+		}
 		const back = `/endpoints/${endpointId}${params.toString() ? `?${params}` : ''}`;
 		return `/events/${id}?back=${encodeURIComponent(back)}`;
 	}
@@ -453,12 +526,24 @@
 					id="events-search"
 					class="input"
 					type="search"
-					placeholder="Path, event ID, header, or body text"
+					placeholder="Path, headers, body text, event ID…"
 					autocomplete="off"
 					spellcheck="false"
 					bind:value={qInput}
 				/>
 			</div>
+		</div>
+		<div class="field field-compact">
+			<label class="field-label" for="events-type">Event type</label>
+			<input
+				id="events-type"
+				class="input"
+				type="text"
+				placeholder="e.g. invoice.paid"
+				autocomplete="off"
+				spellcheck="false"
+				bind:value={eventTypeInput}
+			/>
 		</div>
 		<div class="field field-select">
 			<label class="field-label" for="events-method">Method</label>
@@ -480,6 +565,36 @@
 				<option value="unverified">Unverified</option>
 			</select>
 		</div>
+		<div class="field field-select">
+			<label class="field-label" for="events-range">Time range</label>
+			<select id="events-range" class="select" bind:value={timeRange}>
+				{#each EVENT_TIME_RANGES as option (option.value)}
+					<option value={option.value}>{option.label}</option>
+				{/each}
+			</select>
+		</div>
+		{#if timeRange === 'custom'}
+			<div class="field field-time">
+				<label class="field-label" for="events-from">From</label>
+				<input
+					id="events-from"
+					class="input"
+					type="datetime-local"
+					aria-label="From time"
+					bind:value={fromLocal}
+				/>
+			</div>
+			<div class="field field-time">
+				<label class="field-label" for="events-to">To</label>
+				<input
+					id="events-to"
+					class="input"
+					type="datetime-local"
+					aria-label="To time"
+					bind:value={toLocal}
+				/>
+			</div>
+		{/if}
 		{#if filtersActive}
 			<button type="button" class="btn btn-ghost clear-btn" onclick={clearFilters}>
 				Clear filters
@@ -543,7 +658,7 @@
 		<div class="panel">
 			{#if filtersActive}
 				<EmptyState icon="search" title="No events match these filters.">
-					Try a different search, method, or signature state.
+					Try a different search, event type, method, signature, or time range.
 					{#snippet actions()}
 						<Button variant="secondary" onclick={clearFilters}>Clear filters</Button>
 					{/snippet}

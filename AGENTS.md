@@ -14,9 +14,11 @@ Read first when relevant: `README.md` (quick start), `docs/GUIDE.md` (install/ru
 
 ## Repository map
 
-- `src/*.blood` — backend: `main` config/wiring, `web` HTTP exchange + embedded/static UI serving,
-  `ingest`, `delivery`, `api*` handlers, `auth`, `stream` SSE, `db` schema, `views`, `filters`,
-  `security`, `cli`, tests (`behavior_tests.blood`, `security_tests.blood`).
+- `src/*.blood` — backend: `main` config/wiring, `web` HTTP exchange + embedded/static UI serving
+  (+ `/healthz`, `/readyz`, `/metrics`), `metrics` Prometheus rendering, `ingest`, `delivery`,
+  `api*` handlers (`api_audit` audit log), `auth`, `stream` SSE, `db` schema/migrations, `views`,
+  `filters`, `security`, `cli`, `doctor` local DB diagnostics, tests (`behavior_tests.blood`,
+  `security_tests.blood`).
 - `src/embedded_ui.blood` — committed **stub**; `scripts/build.sh` temporarily replaces it with
   generated base64 assets and restores the stub on exit. Never edit it by hand.
 - `ui/` — SvelteKit 3 SPA (`ui/src/lib/components`, `ui/src/routes`, stores, API client, styles).
@@ -25,6 +27,8 @@ Read first when relevant: `README.md` (quick start), `docs/GUIDE.md` (install/ru
 - `scripts/build.sh` — canonical build: UI build → embed assets → `blood build` → self-contained `ph`.
 - `scripts/embed-ui.mjs` — walks `ui/build` and generates `src/embedded_ui.blood`.
 - `scripts/install.sh` — local (`~/.local`) or root systemd install of the single binary.
+- `scripts/smoke.sh` — embedded-binary smoke test (temp DB, no `POSTHOOK_WEB_DIR`).
+- `.github/workflows/ci.yml` — backend checks, console checks/build, embedded-binary smoke test.
 - `docs/` — `GUIDE.md` (full operator/deployment guide), `API.md`, `console.png` (README screenshot, synthetic demo data).
 - `ui/scripts/` — service-worker, CSP hash and icon generators used by `npm run build`.
 
@@ -48,6 +52,7 @@ npm run build
 # Full standalone single binary (console embedded)
 ./scripts/build.sh                 # -> ./ph
 ./scripts/build.sh --skip-ui       # reuse ui/build
+./scripts/smoke.sh ./ph            # embedded UI/API/CLI smoke test
 ```
 
 Rules:
@@ -67,15 +72,23 @@ Rules:
 - Use the `blood` skill and 0.0.25 syntax (`pub`, `let`, `if x is .Some(v)`, `try/catch`,
   `sql"..."`/`sql.exec`, services via `needs { ... }`). Follow existing namespace/file placement.
 - Routes: management API under `/api/v1/*` handled by `api.blood` dispatch + handlers; ingress
-  `/in/{path}` in `ingest.blood`; SSE `/api/v1/stream` in `web.blood`/`stream.blood`; health in `web.blood`.
+  `/in/{path}` in `ingest.blood`; SSE `/api/v1/stream` in `web.blood`/`stream.blood`; `/healthz`,
+  `/readyz`, and aggregate Prometheus `/metrics` in `web.blood` (`metrics.blood` helpers). `/metrics`
+  is unauthenticated in both modes and must never expose IDs, slugs, URLs, or secrets.
 - Auth: `authenticate` in `auth.blood`; cookie sessions carry CSRF (`X-Posthook-CSRF`) plus
   Origin check for mutations; API keys use bearer `phk_...` with scopes. Public mode has no auth
   layer but must keep feature parity with private mode.
 - SQLite: schema/migrations in `db.blood`; `sql.sqlite.Open` with WAL, tuned pragmas via
   `configure_sqlite`; use transactions (`sql.tx_write`) for multi-row writes. Parameterize values.
+  Never edit an applied migration (`SCHEMA_V1` checksum is frozen); append new `sql.Migration`
+  entries (v2 adds `event_type`/audit indexes). Event search is parameterized `LIKE ... ESCAPE '!'`
+  with escaped `%`/`_`/`!` and a 256-byte term cap; `ph doctor` must read DB/key state without
+  migrating or generating a master key and must not print secrets.
 - Secrets: endpoint/destination secrets and extra headers are AES-256-GCM sealed with the master
   key; never log/print secrets, tokens, master keys, or raw untrusted bodies unnecessarily.
 - Endpoint URLs: `slug` is an auto-generated internal path token; there is no user-entered slug.
+  `POST /api/v1/endpoints/{id}/rotate-url` generates a new unique slug; the old ingress URL returns
+  404 immediately while routes/events/deliveries/secret remain. Audit the action without slugs.
 - Deleting an endpoint permanently deletes its routes, events, event bodies, deliveries, and
   attempts in one transaction; active ingress returns 404.
 - Event delivery is durable at-least-once; worker/replay paths must preserve lease fencing and
@@ -93,9 +106,12 @@ Rules:
   to SSE events. No manual pause/resume control or “updated at” clock.
 - Session store/API client handle CSRF automatically. Fetch errors map via `errorMessage`.
   Public/private UI differences are auth-only (no mode labels in app chrome).
-- Endpoint UI: creating asks only name + verification; ingress URL is generated and shown once;
-  editing changes name/verification/replay tolerance only; delete is in the endpoint header with
-  confirmation.
+- Endpoint UI: creating asks only name + verification; ingress URL is generated, shown with a
+  Copy control and confirmed **Rotate URL** action; editing changes name/verification/replay
+  tolerance only; delete is in the endpoint header with confirmation. Event filters sync to the URL
+  (`q`, `event_type`, `method`, `sig`, `range`, `from`, `to`); the route editor guards unsaved
+  changes on cancel, tab/page navigation, and unload. Audit log is a separate `/audit` page linked
+  from Configure/More, refreshed on SSE `config.updated` (never poll).
 - Verify UI changes in a headless browser (isolated Playwright, never a real browser profile)
   across 320/390/768/1024/1280/1440 and light/dark, including no horizontal overflow, console
   errors, focus/keyboard behavior and empty/loading/error states.
@@ -106,7 +122,7 @@ Rules:
 
 1. Keep changes scoped; preserve unrelated edits.
 2. Update tests for new logic; run `blood check`, `blood lint`, `blood test`, UI lint/check/unit/build.
-3. Build the standalone binary with `./scripts/build.sh` when backend/UI/embedding changed; smoke
-   test with a temp DB and no `POSTHOOK_WEB_DIR`.
+3. Build the standalone binary with `./scripts/build.sh` when backend/UI/embedding changed; run
+   `./scripts/smoke.sh ./ph` (temp DB, no `POSTHOOK_WEB_DIR`). CI runs the same checks.
 4. Update README/docs/AGENTS when behavior, commands, env, or architecture changes.
 5. Ensure `git status` is clean of generated/local files; commit only source/docs/scripts/assets.

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, errorMessage } from '#lib/api/client.ts';
 	import { formatNumber, hostOf, pluralize, presetLabel } from '#lib/format.ts';
@@ -68,6 +68,9 @@
 	let deleteOpen = $state(false);
 	let deleteBusy = $state(false);
 	let deleteError = $state<string | null>(null);
+	let rotateUrlOpen = $state(false);
+	let rotateUrlBusy = $state(false);
+	let rotateUrlError = $state<string | null>(null);
 	let secretDialogOpen = $state(false);
 	let revealedSecret = $state('');
 	let secretTitle = $state('New signing secret');
@@ -89,6 +92,11 @@
 	let routeDeleteBusy = $state(false);
 	let routeDeleteError = $state<string | null>(null);
 	let routeToggleBusy = $state<string | null>(null);
+	let routeBaseline = $state('');
+	let routeDiscardOpen = $state(false);
+	let pendingDiscardHref: string | null = null;
+	let pendingDiscardAction: (() => void) | null = null;
+	let allowNavigation = false;
 
 	let loadedId: string | null = null;
 	let endpointsTick = $state(0);
@@ -296,6 +304,23 @@
 		}
 	}
 
+	async function rotateUrl() {
+		if (!endpoint || rotateUrlBusy) return;
+		rotateUrlBusy = true;
+		rotateUrlError = null;
+		try {
+			const res = await api.endpoints.rotateUrl(endpoint.id);
+			endpoint = res.endpoint;
+			rotateUrlOpen = false;
+			statusMessage = 'Ingress URL rotated. Update your senders.';
+			refreshAll();
+		} catch (err) {
+			rotateUrlError = errorMessage(err);
+		} finally {
+			rotateUrlBusy = false;
+		}
+	}
+
 	async function deleteEndpoint() {
 		if (!endpoint || deleteBusy) return;
 		deleteBusy = true;
@@ -304,7 +329,12 @@
 			await api.endpoints.remove(endpoint.id);
 			deleteOpen = false;
 			toasts.success(`Endpoint “${endpoint.name}” deleted.`);
-			await goto('/endpoints', { replace: true });
+			allowNavigation = true;
+			try {
+				await goto('/endpoints', { replace: true });
+			} finally {
+				allowNavigation = false;
+			}
 		} catch (err) {
 			deleteError = errorMessage(err);
 		} finally {
@@ -319,12 +349,26 @@
 	}
 
 	// ---------- Routes tab ----------
+	function routeSnapshot(): string {
+		const destIds = Object.keys(routeDestIds)
+			.filter((did) => routeDestIds[did])
+			.sort();
+		return JSON.stringify({
+			name: routeName,
+			enabled: routeEnabled,
+			filter: routeFilter,
+			transform: routeTransform,
+			destIds
+		});
+	}
+
 	function resetRouteForm() {
 		creatingRoute = false;
 		editingRouteId = null;
 		routeErrors = [];
 		routeShowErrors = false;
 		routeError = null;
+		routeBaseline = '';
 	}
 
 	function openNewRoute() {
@@ -335,6 +379,7 @@
 		routeFilter = { match: 'all', conditions: [] };
 		routeTransform = 'original';
 		routeDestIds = {};
+		routeBaseline = routeSnapshot();
 	}
 
 	function openEditRoute(route: Route) {
@@ -349,6 +394,56 @@
 		const picks: Record<string, boolean> = {};
 		for (const did of route.destination_ids) picks[did] = true;
 		routeDestIds = picks;
+		routeBaseline = routeSnapshot();
+	}
+
+	function requestDiscardThen(action: () => void) {
+		if (!routeDirty) {
+			action();
+			return;
+		}
+		pendingDiscardHref = null;
+		pendingDiscardAction = action;
+		routeDiscardOpen = true;
+	}
+
+	function requestOpenNewRoute() {
+		requestDiscardThen(openNewRoute);
+	}
+
+	function requestEditRoute(route: Route) {
+		requestDiscardThen(() => openEditRoute(route));
+	}
+
+	function requestCancelRoute() {
+		requestDiscardThen(resetRouteForm);
+	}
+
+	async function confirmDiscardRoute() {
+		const href = pendingDiscardHref;
+		const action = pendingDiscardAction;
+		pendingDiscardHref = null;
+		pendingDiscardAction = null;
+		routeDiscardOpen = false;
+		resetRouteForm();
+		if (action) {
+			action();
+			return;
+		}
+		if (href) {
+			allowNavigation = true;
+			try {
+				await goto(href);
+			} finally {
+				allowNavigation = false;
+			}
+		}
+	}
+
+	function cancelDiscardRoute() {
+		routeDiscardOpen = false;
+		pendingDiscardHref = null;
+		pendingDiscardAction = null;
 	}
 
 	async function saveRoute() {
@@ -451,6 +546,29 @@
 
 	let editorOpen = $derived(creatingRoute || editingRouteId !== null);
 	let editingRoute = $derived(routes.find((r) => r.id === editingRouteId) ?? null);
+	let routeDirty = $derived(editorOpen && routeSnapshot() !== routeBaseline);
+
+	beforeNavigate((navigation) => {
+		if (!routeDirty || allowNavigation) return;
+		const to = navigation.to?.url;
+		if (!to) return;
+		const current = new URL(window.location.href);
+		if (to.pathname === current.pathname && to.search === current.search) return;
+		navigation.cancel();
+		pendingDiscardAction = null;
+		pendingDiscardHref = to.pathname + to.search + to.hash;
+		routeDiscardOpen = true;
+	});
+
+	$effect(() => {
+		if (!routeDirty) return;
+		const onBeforeUnload = (event: BeforeUnloadEvent) => {
+			event.preventDefault();
+			event.returnValue = '';
+		};
+		window.addEventListener('beforeunload', onBeforeUnload);
+		return () => window.removeEventListener('beforeunload', onBeforeUnload);
+	});
 </script>
 
 {#if loading && !endpoint}
@@ -526,6 +644,19 @@
 						<CopyButton value={endpoint?.ingress_url ?? ''} label="Copy ingress URL" />
 					</span>
 				</div>
+				<div class="ingress-url-actions">
+					<Button
+						variant="secondary"
+						size="sm"
+						onclick={() => {
+							rotateUrlError = null;
+							rotateUrlOpen = true;
+						}}
+					>
+						<Icon name="rotate" size={14} /> Rotate URL
+					</Button>
+					<span class="xs muted">The old URL stops working immediately.</span>
+				</div>
 			</div>
 		</div>
 
@@ -573,7 +704,7 @@
 					<div class="panel">
 						<div class="panel-head">
 							<h2>{editingRoute ? `Edit route: ${editingRoute.name}` : 'New route'}</h2>
-							<Button variant="ghost" size="sm" onclick={resetRouteForm}>Cancel</Button>
+							<Button variant="ghost" size="sm" onclick={requestCancelRoute}>Cancel</Button>
 						</div>
 						<div class="panel-body stack-lg">
 							{#if routeError}
@@ -729,7 +860,7 @@
 								</section>
 
 								<div class="form-actions">
-									<Button variant="secondary" onclick={resetRouteForm} disabled={routeBusy}>
+									<Button variant="secondary" onclick={requestCancelRoute} disabled={routeBusy}>
 										Cancel
 									</Button>
 									<Button
@@ -751,7 +882,7 @@
 								? 'Routes send matching events to destinations.'
 								: `${pluralize(routes.length, 'route')} · ${enabledRouteCount} enabled`}
 						</p>
-						<Button variant="primary" onclick={openNewRoute}>
+						<Button variant="primary" onclick={requestOpenNewRoute}>
 							<Icon name="plus" size={15} /> New route
 						</Button>
 					</div>
@@ -761,7 +892,7 @@
 							<EmptyState icon="routes" title="No routes yet">
 								Routes send matching events to destinations. Events are still stored without one.
 								{#snippet actions()}
-									<Button variant="primary" onclick={openNewRoute}>Create route</Button>
+									<Button variant="primary" onclick={requestOpenNewRoute}>Create route</Button>
 								{/snippet}
 							</EmptyState>
 						</div>
@@ -815,7 +946,7 @@
 										>
 											{route.enabled ? 'Disable' : 'Enable'}
 										</Button>
-										<Button variant="secondary" size="sm" onclick={() => openEditRoute(route)}>
+										<Button variant="secondary" size="sm" onclick={() => requestEditRoute(route)}>
 											Edit
 										</Button>
 										<Button
@@ -957,6 +1088,19 @@
 	/>
 
 	<ConfirmDialog
+		bind:open={rotateUrlOpen}
+		title={`Rotate ingress URL for “${endpoint.name}”?`}
+		body="The current ingress URL stops working immediately and returns 404. Events and deliveries are kept, but senders using the old URL must be updated to the new one."
+		confirmLabel="Rotate URL"
+		busyLabel="Rotating…"
+		tone="primary"
+		busy={rotateUrlBusy}
+		error={rotateUrlError}
+		onclose={() => (rotateUrlOpen = false)}
+		onconfirm={rotateUrl}
+	/>
+
+	<ConfirmDialog
 		bind:open={deleteOpen}
 		title={`Delete endpoint “${endpoint.name}”?`}
 		body={`This permanently deletes the endpoint, its ${pluralize(endpoint.route_count, 'route')}, ${pluralize(endpoint.event_count, 'event')} and their deliveries. The ingress URL stops working immediately. This can't be undone.`}
@@ -966,6 +1110,15 @@
 		error={deleteError}
 		onclose={() => (deleteOpen = false)}
 		onconfirm={deleteEndpoint}
+	/>
+
+	<ConfirmDialog
+		bind:open={routeDiscardOpen}
+		title="Discard unsaved route changes?"
+		body="Your edits to this route haven't been saved. Leaving now will discard them."
+		confirmLabel="Discard changes"
+		onclose={cancelDiscardRoute}
+		onconfirm={confirmDiscardRoute}
 	/>
 
 	<ConfirmDialog
@@ -986,6 +1139,14 @@
 <style>
 	.ingress-box {
 		min-width: 0;
+	}
+
+	.ingress-url-actions {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		flex-wrap: wrap;
+		margin-top: var(--space-2);
 	}
 
 	.ingress-copy {

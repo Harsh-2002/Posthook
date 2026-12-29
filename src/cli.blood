@@ -288,6 +288,7 @@ Usage:
   ph api <METHOD> <path> [--body JSON]
   ph send <slug|url> [--method POST] [--body JSON] [--header "Name: Value"]
   ph reset-password [username]
+  ph doctor                  Inspect the local database (uses POSTHOOK_DB; no server needed)
   ph version | --version
 
 Options:

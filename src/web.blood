@@ -92,6 +92,17 @@ fn handle_http(req: http.Request, state: AppState) -> http.Response needs { sql.
         let resp: http.Response = api_ok(200, HealthBody { ok: true, version: VERSION.clone(), mode: if state.public_mode { "public" } else { "private" } })
         return security_headers(move resp, state, settings)
     }
+    if path == "/metrics" {
+        let method: http.Method = req.method()
+        if !(method is .Get || method is .Head) {
+            return api_error(405, "method_not_allowed", "Method not allowed.")
+        }
+        let settings: Settings = load_settings_or_default()
+        let resp: http.Response = metrics_get(state) catch {
+            sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => api_error(503, "not_ready", "The database is not ready."),
+        }
+        return security_headers(move resp, state, settings)
+    }
     if path == "/readyz" {
         let settings: Settings = load_settings_or_default()
         let ok: bool = try {

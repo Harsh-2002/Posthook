@@ -1,0 +1,155 @@
+namespace posthook
+
+@derive(sql.Row)
+struct DoctorMigrationRow {
+    pub version: i64,
+    pub checksum: str,
+}
+
+fn doctor_print(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(line) ?? ()
+    std.sys.Stdio.write_out("\n") ?? ()
+}
+
+fn doctor_expected_checksum(version: i64) -> Option<str> {
+    let i: u64 = 0
+    while i < MIGRATIONS.len() {
+        if MIGRATIONS[i].version == version {
+            return .Some(sql.Migration.checksum(MIGRATIONS[i].up.clone()))
+        }
+        i += 1
+    }
+    .None
+}
+
+fn doctor_latest_version() -> i64 {
+    let latest: i64 = 0
+    let i: u64 = 0
+    while i < MIGRATIONS.len() {
+        if MIGRATIONS[i].version > latest {
+            latest = MIGRATIONS[i].version
+        }
+        i += 1
+    }
+    latest
+}
+
+/// Offline-friendly database diagnostics. Reads the database without applying migrations or
+/// creating a master key, and never prints secrets.
+pub fn doctor_cmd(db_path: str) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    doctor_print("PostHook doctor")
+    doctor_print("database: ${db_path}")
+    let exists: bool = std.sys.Fs.exists(db_path) catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !exists {
+        doctor_print("result: database file not found")
+        return 1u8
+    }
+
+    let healthy: bool = true
+    let env_key: Option<str> = std.sys.Env.var("POSTHOOK_MASTER_KEY")
+    let key_path: str = "${db_path}.master.key"
+    let key_file_exists: bool = std.sys.Fs.exists(key_path) catch {
+        std.sys.IoError { .. } => false,
+    }
+    if env_key is .Some(value) && value.trim().len() > 0 {
+        doctor_print("master key: environment variable POSTHOOK_MASTER_KEY (present)")
+    } else if key_file_exists {
+        let key_len: u64 = try {
+            let raw: Vec<u8> = std.sys.Fs.read(key_path)?
+            raw.len()
+        } catch {
+            std.sys.IoError { .. } => 0u64,
+        }
+        if key_len == 32 {
+            doctor_print("master key: file ${key_path} (present)")
+        } else {
+            healthy = false
+            doctor_print("master key: file ${key_path} is invalid (expected 32 bytes)")
+        }
+    } else {
+        healthy = false
+        doctor_print("master key: MISSING (expected POSTHOOK_MASTER_KEY or ${key_path})")
+    }
+
+    let code: u8 = try {
+        provide { sql.sqlite.Open(db_path.clone(), readers: 0, busy_ms: 2_000, trusted: true) } {
+            let db_ok: bool = true
+            let integrity: str = sql.scalar<str>("PRAGMA integrity_check", [])?
+            let integrity_ok: bool = integrity.trim() == "ok"
+            if integrity_ok {
+                doctor_print("integrity: ok")
+            } else {
+                db_ok = false
+                doctor_print("integrity: FAILED (${integrity.trim()})")
+            }
+
+            let tables: i64 = sql.scalar<i64>(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('settings', 'users', 'sessions', 'api_keys', 'endpoints', 'destinations', 'routes', 'events', 'event_bodies', 'deliveries', 'attempts', 'audit_log')",
+                [],
+            )?
+            if tables == 12 {
+                doctor_print("tables: 12/12")
+            } else {
+                db_ok = false
+                doctor_print("tables: ${tables}/12 (database is not initialized or is damaged)")
+            }
+
+            if tables == 12 {
+                let applied: Vec<DoctorMigrationRow> = sql.query_as<DoctorMigrationRow>(
+                    "SELECT version, checksum FROM schema_migrations ORDER BY version ASC",
+                    [],
+                )?
+                let latest: i64 = doctor_latest_version()
+                let max_applied: i64 = 0
+                let mismatch: bool = false
+                for row in applied {
+                    if row.version > max_applied {
+                        max_applied = row.version
+                    }
+                    if doctor_expected_checksum(row.version) is .Some(expected) {
+                        if row.checksum != expected {
+                            mismatch = true
+                            doctor_print("schema: checksum mismatch for migration ${row.version}")
+                        }
+                    } else {
+                        mismatch = true
+                        doctor_print("schema: unknown migration version ${row.version}")
+                    }
+                }
+                if mismatch {
+                    db_ok = false
+                } else if max_applied < latest {
+                    doctor_print("schema: version ${max_applied} (${latest} available; the server applies migrations on start)")
+                } else {
+                    doctor_print("schema: version ${max_applied} (up to date)")
+                }
+
+                let endpoints: i64 = sql.scalar<i64>("SELECT count(*) FROM endpoints WHERE deleted_at_ms IS NULL", [])?
+                let events: i64 = sql.scalar<i64>("SELECT count(*) FROM events", [])?
+                let deliveries: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries", [])?
+                let dead: i64 = sql.scalar<i64>("SELECT count(*) FROM deliveries WHERE status = 'dead'", [])?
+                let audit: i64 = sql.scalar<i64>("SELECT count(*) FROM audit_log", [])?
+                doctor_print("counts: endpoints=${endpoints} events=${events} deliveries=${deliveries} dead=${dead} audit=${audit}")
+            }
+
+            if db_ok { 0u8 } else { 1u8 }
+        }
+    } catch {
+        err => {
+            let _ = err
+            doctor_print("database check: FAILED (${db_path})")
+            1u8
+        }
+    }
+
+    let healthy_final: bool = healthy && code == 0
+    if healthy_final {
+        doctor_print("result: healthy")
+        0u8
+    } else {
+        doctor_print("result: problems found")
+        1u8
+    }
+}
