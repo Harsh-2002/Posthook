@@ -70,6 +70,7 @@ fn cli_is_value_flag(flag: str) -> bool {
         || flag == "--search"
         || flag == "--limit"
         || flag == "--name"
+        || flag == "--slug"
         || flag == "--header"
 }
 
@@ -259,7 +260,7 @@ Usage:
   ph overview                Instance overview and recent activity
   ph endpoints [list]        List endpoints
   ph endpoints get <id>      Show an endpoint
-  ph endpoints create <name> [--preset posthook|github|stripe|none]
+  ph endpoints create <name> [--slug slug] [--preset posthook|github|stripe|none]
   ph endpoints delete <id>
   ph endpoints test <id> [--body JSON]
   ph events [list] [--endpoint id] [--method m] [--signature state] [--search q] [--limit n]
@@ -315,14 +316,21 @@ fn cli_run(args: Vec<str>, base: str, key: Option<str>) -> CliResult needs { htt
             return cli_http("GET", "${base}/api/v1/endpoints", key, .None, [])
         }
         if sub == "create" {
-            if pos.len() < 2 { return CliResult { ok: false, status: 0, body: "Usage: ph endpoints create <name> [--preset p]" } }
+            if pos.len() < 2 { return CliResult { ok: false, status: 0, body: "Usage: ph endpoints create <name> [--slug slug] [--preset p]" } }
             let name: str = pos[1].clone()
             let preset: str = if cli_flag_value(args.clone(), "--preset") is .Some(p) { p } else { "posthook" }
-            let out: str = std.text.with_capacity(128)
+            let out: str = std.text.with_capacity(160)
             out.push("{\"name\":")
             out.push(cli_json_str(name))
             out.push(",\"verification_preset\":")
             out.push(cli_json_str(preset))
+            if cli_flag_value(args, "--slug") is .Some(slug) {
+                let trimmed: str = slug.trim()
+                if trimmed.len() > 0 {
+                    out.push(",\"slug\":")
+                    out.push(cli_json_str(trimmed))
+                }
+            }
             out.push("}")
             return cli_http("POST", "${base}/api/v1/endpoints", key, .Some(out), [])
         }
@@ -472,7 +480,7 @@ fn cli_run(args: Vec<str>, base: str, key: Option<str>) -> CliResult needs { htt
         let url: str = if target.starts_with("http://") || target.starts_with("https://") {
             target
         } else {
-            "${base}/in/${target}"
+            "${base}/${cli_pct_encode(target)}"
         }
         let method: str = if cli_flag_value(args.clone(), "--method") is .Some(m) { m } else { "POST" }
         let body: str = cli_body_from(args.clone(), "{\"test\":true}")

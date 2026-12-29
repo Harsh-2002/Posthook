@@ -7,7 +7,7 @@
 
 <div class="page">
 	<div class="panel">
-		<EmptyState icon="search" title="Page not found" centered>
+		<EmptyState icon="search" title="Page not found" titleTag="h1" centered>
 			That page doesn't exist, or it was moved.
 			{#snippet actions()}
 				<a class="btn btn-primary" href="/">Go to Overview</a>

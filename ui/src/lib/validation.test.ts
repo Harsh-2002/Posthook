@@ -9,6 +9,7 @@ import {
 	validateHeaderName,
 	validateInt,
 	validatePassword,
+	validateSlug,
 	validateUsername,
 	emptyCondition
 } from './validation.ts';
@@ -21,6 +22,24 @@ describe('account validation', () => {
 		expect(validateUsername('ab')).not.toBeNull();
 		expect(validatePassword('short')).not.toBeNull();
 		expect(validatePassword('twelve chars')).toBeNull();
+	});
+});
+
+describe('ingress slug validation', () => {
+	it('allows custom lowercase slugs and rejects reserved or malformed values', () => {
+		expect(validateSlug('stripe-prod_2')).toBeNull();
+		expect(validateSlug('a')).toBeNull();
+		expect(validateSlug('')).not.toBeNull();
+		expect(validateSlug('UpperCase')).not.toBeNull();
+		expect(validateSlug('-leading')).not.toBeNull();
+		expect(validateSlug('trailing-')).not.toBeNull();
+		expect(validateSlug('has space')).not.toBeNull();
+		expect(validateSlug('has/slash')).not.toBeNull();
+		expect(validateSlug('api')).not.toBeNull();
+		expect(validateSlug('in')).not.toBeNull();
+		expect(validateSlug('healthz')).not.toBeNull();
+		expect(validateSlug('endpoints')).not.toBeNull();
+		expect(validateSlug('audit')).not.toBeNull();
 	});
 });
 
@@ -117,11 +136,11 @@ describe('cURL builder', () => {
 		expect(shellQuote("it's")).toBe("'it'\\''s'");
 	});
 
-	it('omits secret-bearing headers and builds the ingress URL', () => {
+	it('omits secret-bearing headers and builds the direct root ingress URL', () => {
 		const curl = buildCurl(
 			{
 				method: 'POST',
-				path: '/stripe/webhook',
+				path: '/demo-abc123/stripe/webhook',
 				query: 'source=test',
 				headers: [
 					['Host', 'hooks.example.com'],
@@ -132,14 +151,29 @@ describe('cURL builder', () => {
 				],
 				body_text: '{"hello":"posthook"}'
 			},
-			'https://hooks.example.com/in/demo-abc123'
+			'https://hooks.example.com/demo-abc123'
 		);
 		expect(curl).toContain(
-			"curl -X POST 'https://hooks.example.com/in/demo-abc123/stripe/webhook?source=test'"
+			"curl -X POST 'https://hooks.example.com/demo-abc123/stripe/webhook?source=test'"
 		);
 		expect(curl).toContain("-H 'X-Custom: kept'");
 		expect(curl).not.toContain('Authorization');
 		expect(curl).not.toContain('X-Posthook-Signature');
 		expect(curl).toContain(`--data-raw '{"hello":"posthook"}'`);
+		expect(curl).not.toContain('/in/');
+	});
+
+	it('keeps a direct root ingress event path without duplicating the slug', () => {
+		const curl = buildCurl(
+			{
+				method: 'POST',
+				path: '/demo-abc123',
+				query: '',
+				headers: [],
+				body_text: '{"ok":true}'
+			},
+			'https://hooks.example.com/demo-abc123'
+		);
+		expect(curl).toContain("curl -X POST 'https://hooks.example.com/demo-abc123'");
 	});
 });

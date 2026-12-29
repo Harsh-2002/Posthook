@@ -7,7 +7,7 @@
 PostHook is a single-node webhook server. A **Blood** backend and **SQLite** store provide ingress, routing, delivery, retries, replay, and a management API. A **Svelte** operator console is embedded in and served by the same binary. There is no external database, queue, font CDN, or analytics script.
 
 - **Design system and UI contract:** [`DESIGN.md`](./DESIGN.md)
-- **Operator console entry point:** `{base_url}/` (UI), `{base_url}/in/{slug}` (ingress), `{base_url}/api/v1/*` (management API)
+- **Operator console entry point:** `{base_url}/` (UI), `{base_url}/{slug}` (ingress), `{base_url}/api/v1/*` (management API)
 
 ---
 
@@ -37,7 +37,7 @@ Operators work from a desktop browser, tablet, or phone/PWA installed shell, and
 
 ## Capabilities and Constraints
 
-- Ingress at `/in/{slug}` accepts any HTTP method, stores raw bytes, headers, query, and metadata, and applies PostHook, GitHub, Stripe, or no request verification. Ingress URLs can be rotated (confirmed; old URL 404s immediately) without deleting events or routes.
+- Ingress at `/{slug}` directly after the base URL accepts any HTTP method, stores raw bytes, headers, query, and metadata, and applies PostHook, GitHub, Stripe, or no request verification. Slugs are random UUIDv7 by default, can be chosen/edited by the owner (reserved console/API paths are rejected), and can be rotated (confirmed; old URL 404s immediately) without deleting events or routes.
 - Events support cursor-paginated search across IDs, event type, path, query, raw headers, and body text, plus exact event-type, method, signature, and inclusive time-range filters.
 - Per-endpoint routes support deterministic filters, original/envelope transforms, multi-destination fan-out, replay, and dead-letter recovery.
 - Durable SQLite outbox with exponential backoff, Retry-After handling, attempt history, retention, and single-node operation.
@@ -108,7 +108,7 @@ One concept has one name everywhere: navigation, buttons, empty states, API fiel
 
 | Term | Meaning | Identity / notes |
 | --- | --- | --- |
-| **Endpoint** | An inbox with one ingress URL. Belongs to the instance. | `ep_…`; URL `{base_url}/in/{generated-path}`; the path token is generated automatically from the name with a 6-char suffix and is unique per instance; rotating the URL keeps the endpoint, routes, events, deliveries, and secret. | `{base_url}/in/{slug}`. Anyone with it can send events unless request verification rejects invalid signatures. |
+| **Endpoint** | An inbox with one ingress URL. Belongs to the instance. | `ep_…`; URL `{base_url}/{slug}`; the slug defaults to a generated UUIDv7, can be customized/edited with lowercase letters, numbers, hyphens, or underscores, and is unique per instance; rotating the URL keeps the endpoint, routes, events, deliveries, and secret. | `{base_url}/{slug}`. Anyone with it can send events unless request verification rejects invalid signatures. |
 | **Event** | One HTTP request received by an endpoint (method, path, headers, query, body, signature state, size, source address). | `evt_…`; retained per **Event retention** (default 30 days). |
 | **Route** | A rule under one endpoint: filter → transform → one or more destinations. | `rt_…`; enabled routes whose filter matches all receive a copy. |
 | **Destination** | A reusable outbound target URL with its own signing secret, optional extra headers, and optional timeout override. | `dst_…`; referenced by routes; never owns events. |
@@ -175,7 +175,7 @@ One concept has one name everywhere: navigation, buttons, empty states, API fiel
 - **First-run setup.** When no owner exists, `/setup` presents a single-owner sign-up form for a username and password (minimum 12 characters, no composition rules, paste and password managers allowed). Setup closes permanently once the owner exists; complete it before exposing a private instance.
 - **Sign-in.** `/login` with username + password. Sessions use an opaque `HttpOnly; Secure; SameSite=Lax` cookie, rotated at login and invalidated at logout. Idle timeout 7 days, absolute 30 days. Expired sessions return to `/login?next=…` with an inline "Your session ended" notice. There is no email reset flow; the login screen states the server command `posthook reset-password`.
 - **API keys** authenticate scripts and agents to `/api/v1/*` with `Authorization: Bearer phk_…`. Scopes: `read`, `replay`, `manage`, `keys`. Presets: Read-only, Operator (`read` + `replay`), Admin (all). Default preset when creating: Operator. Expiry: 30 / 90 / 365 days or never; default 90 days.
-- **Ingress** is authenticated by the endpoint's capability URL plus optional request verification. API keys are not used on `/in/*`.
+- **Ingress** is authenticated by the endpoint's capability URL (`{base_url}/{slug}`) plus optional request verification. API keys are not used on ingress paths.
 - **Authorization is server-side.** Hiding a button is never a control. Every object and action is checked on the Blood side.
 
 ---
@@ -272,7 +272,7 @@ Every settings section is its own form with **Save** and **Discard** controls, i
 ## 9. PWA and offline posture
 
 - **Tier 1 (shell) installable PWA.** Manifest, icons, build-versioned service worker, cached static shell assets, and a static `/offline.html` fallback.
-- **No private data caching.** `/api/*`, `/in/*`, SSE, and all HTML navigations are network-only. No IndexedDB, no offline queue, no optimistic mutations.
+- **No private data caching.** `/api/*`, SSE, non-GET requests, and all HTML navigations are network-only. No IndexedDB, no offline queue, no optimistic mutations.
 - **Offline behavior:** navigation falls back to `/offline.html` ("PostHook is offline… Try again"); inside a loaded page an offline banner states that events won't update and changes can't be saved; reconnect refreshes data.
 - **Updates:** waiting service worker never auto-applies during dirty forms or in-flight mutations; **Reload** appears in Settings → About, the sidebar footer, and the mobile More sheet.
 

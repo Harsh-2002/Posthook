@@ -424,7 +424,7 @@
 									<li class="retry-row">
 										<div class="grow stack-tight">
 											<a class="row-link small" href="/endpoints/{ep.id}">{ep.name}</a>
-											<span class="xs mono muted break">/in/{ep.slug}</span>
+											<span class="xs mono muted break">/{ep.slug}</span>
 										</div>
 										<span class="small mono num nowrap">
 											{formatNumber(ep.event_count)}

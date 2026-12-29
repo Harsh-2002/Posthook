@@ -13,7 +13,7 @@
 		Settings,
 		VerificationPreset
 	} from '#lib/types.ts';
-	import { validateFilter, validateInt } from '#lib/validation.ts';
+	import { validateFilter, validateInt, validateSlug } from '#lib/validation.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -54,10 +54,11 @@
 	// Edit dialog
 	let editOpen = $state(false);
 	let editName = $state('');
+	let editSlug = $state('');
 	let editPreset = $state<VerificationPreset>('posthook');
 	let editReject = $state(false);
 	let editTolerance = $state('300');
-	let editErrors = $state<{ name?: string; tolerance?: string }>({});
+	let editErrors = $state<{ name?: string; slug?: string; tolerance?: string }>({});
 	let editError = $state<string | null>(null);
 	let editBusy = $state(false);
 
@@ -176,6 +177,7 @@
 	function openEdit() {
 		if (!endpoint) return;
 		editName = endpoint.name;
+		editSlug = endpoint.slug;
 		editPreset = endpoint.verification_preset;
 		editReject = endpoint.reject_invalid;
 		editTolerance = String(endpoint.replay_tolerance_s);
@@ -193,14 +195,22 @@
 		if (!endpoint || editBusy) return;
 		const errs: typeof editErrors = {};
 		if (!editName.trim()) errs.name = 'Enter a name for the endpoint.';
+		const slugError = validateSlug(editSlug);
+		if (slugError) errs.slug = slugError;
 		errs.tolerance = validateInt(editTolerance, 0, 86400, 'Replay tolerance') ?? undefined;
 		editErrors = errs;
-		if (errs.name || errs.tolerance) return;
+		if (errs.name || errs.slug || errs.tolerance) {
+			document
+				.getElementById(errs.name ? 'edit-name' : errs.slug ? 'edit-slug' : 'edit-tolerance')
+				?.focus();
+			return;
+		}
 		editBusy = true;
 		editError = null;
 		try {
 			const res = await api.endpoints.update(endpoint.id, {
 				name: editName.trim(),
+				slug: editSlug.trim(),
 				verification_preset: editPreset,
 				reject_invalid: editReject,
 				replay_tolerance_s: Number(editTolerance)
@@ -211,7 +221,12 @@
 			statusMessage = 'Endpoint saved.';
 			refreshAll();
 		} catch (err) {
-			editError = errorMessage(err);
+			if (err instanceof ApiError && (err.code === 'invalid_slug' || err.code === 'slug_taken')) {
+				editErrors = { ...editErrors, slug: errorMessage(err) };
+				document.getElementById('edit-slug')?.focus();
+			} else {
+				editError = errorMessage(err);
+			}
 		} finally {
 			editBusy = false;
 		}
@@ -974,7 +989,7 @@
 	<Dialog
 		bind:open={editOpen}
 		title="Edit endpoint"
-		description="Update the endpoint name and request verification."
+		description="Update the endpoint name, ingress slug, and request verification."
 		size="lg"
 		busy={editBusy}
 		onclose={() => (editOpen = false)}
@@ -992,6 +1007,18 @@
 				bind:value={editName}
 				error={editErrors.name}
 				oninput={() => (editErrors.name = undefined)}
+			/>
+			<Input
+				id="edit-slug"
+				label="Ingress slug"
+				prefix="/"
+				mono
+				hint="Your webhook URL is your base URL followed by this slug. Changing it stops the old URL immediately."
+				autocomplete="off"
+				spellcheck={false}
+				bind:value={editSlug}
+				error={editErrors.slug}
+				oninput={() => (editErrors.slug = undefined)}
 			/>
 		</section>
 
@@ -1090,7 +1117,7 @@
 	<ConfirmDialog
 		bind:open={rotateUrlOpen}
 		title={`Rotate ingress URL for “${endpoint.name}”?`}
-		body="The current ingress URL stops working immediately and returns 404. Events and deliveries are kept, but senders using the old URL must be updated to the new one."
+		body="A new random ingress URL is generated. The current ingress URL stops working immediately and returns 404. Events and deliveries are kept, but senders using the old URL must be updated to the new one."
 		confirmLabel="Rotate URL"
 		busyLabel="Rotating…"
 		tone="primary"

@@ -17,6 +17,43 @@ export function validatePassword(password: string): string | null {
 	return null;
 }
 
+export const RESERVED_SLUGS = new Set([
+	'api',
+	'in',
+	'healthz',
+	'readyz',
+	'metrics',
+	'login',
+	'setup',
+	'endpoints',
+	'events',
+	'destinations',
+	'deliveries',
+	'dead-letters',
+	'api-keys',
+	'audit',
+	'settings'
+]);
+
+export function validateSlug(value: string): string | null {
+	const raw = value.trim();
+	if (!raw) return 'Enter a slug for the ingress URL.';
+	if (raw.length > 64) return 'Slugs can be at most 64 characters.';
+	if (!/^[a-z0-9]/.test(raw)) {
+		return 'Slug must start with a lowercase letter or number.';
+	}
+	if (!/^[a-z0-9][a-z0-9_-]*$/.test(raw)) {
+		return 'Slug can use lowercase letters, numbers, hyphens, and underscores.';
+	}
+	if (/[-_]$/.test(raw)) {
+		return 'Slug must end with a lowercase letter or number.';
+	}
+	if (RESERVED_SLUGS.has(raw)) {
+		return 'That slug is reserved by PostHook. Choose another.';
+	}
+	return null;
+}
+
 export function validateBaseUrl(value: string): string | null {
 	const raw = value.trim();
 	if (!raw) return 'Enter the base URL for this instance.';

@@ -1959,7 +1959,6 @@ dialog.pdialog[open] {
 
 	.check-row {
 		min-height: var(--target-coarse);
-		align-items: center;
 	}
 
 	.tab,
@@ -1967,6 +1966,11 @@ dialog.pdialog[open] {
 	.pop-item,
 	.account-btn {
 		min-height: var(--target-coarse);
+	}
+
+	.tab {
+		min-width: var(--target-coarse);
+		justify-content: center;
 	}
 
 	.seg label {

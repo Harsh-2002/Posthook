@@ -80,15 +80,35 @@ test "migrations and settings roundtrip" {
     }
 }
 
-test "rotated ingress slug is fresh and derived from the endpoint name" {
+test "custom slug validation and random UUIDv7 ingress slugs" {
     provide { std.sys.Random.Live, std.sys.Clock.Live, std.Log.Null, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: MIGRATIONS }) } {
-        let old_slug: str = "demo-old123"
-        let fresh: str = rotated_unique_slug("Demo endpoint", old_slug)?
-        assert fresh != old_slug
-        assert fresh.starts_with("demo-endpoint-")
+        let generated: str = new_uuid_v7()?
+        assert generated.len() == 36
+        assert generated.byte(8) == '-'
+        assert generated.byte(13) == '-'
+        assert generated.byte(18) == '-'
+        assert generated.byte(23) == '-'
+        assert generated.byte(14) == '7'
+        let fresh: str = random_unique_slug()?
+        assert fresh.len() == 36
         assert !slug_exists(fresh, "")?
-        let second: str = rotated_unique_slug("Demo endpoint", fresh)?
-        assert second != fresh
-        assert !slug_exists(second, "")?
+        assert validate_custom_slug("stripe-prod_2") is .None
+        assert validate_custom_slug("a") is .None
+        assert validate_custom_slug("") is .Some(_)
+        assert validate_custom_slug("-leading") is .Some(_)
+        assert validate_custom_slug("trailing-") is .Some(_)
+        assert validate_custom_slug("UpperCase") is .Some(_)
+        assert validate_custom_slug("has space") is .Some(_)
+        assert validate_custom_slug("has/slash") is .Some(_)
+        assert validate_custom_slug("has.dot") is .Some(_)
+        assert validate_custom_slug("api") is .Some(_)
+        assert validate_custom_slug("in") is .Some(_)
+        assert validate_custom_slug("healthz") is .Some(_)
+        assert validate_custom_slug("endpoints") is .Some(_)
+        assert validate_custom_slug("audit") is .Some(_)
+        assert ingress_slug_from_path("/my-hook") == "my-hook"
+        assert ingress_slug_from_path("/my-hook/stripe/webhook") == "my-hook"
+        assert ingress_slug_from_path("/") == ""
+        assert ingress_slug_from_path("/in/my-hook") == "in"
     }
 }

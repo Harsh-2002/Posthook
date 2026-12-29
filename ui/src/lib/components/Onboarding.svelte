@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { api, errorMessage } from '../api/client.ts';
+	import { api, ApiError, errorMessage } from '../api/client.ts';
 	import { shellQuote } from '../curl.ts';
 	import { presetLabel } from '../format.ts';
+	import { validateSlug } from '../validation.ts';
 	import { watchStream, type StreamEvent } from '../stores/stream.svelte.ts';
 	import type { Endpoint, EventSummary, VerificationPreset } from '../types.ts';
 	import Alert from './Alert.svelte';
@@ -16,8 +17,10 @@
 	import UrlText from './UrlText.svelte';
 
 	let name = $state('');
+	let slug = $state('');
 	let preset = $state<VerificationPreset>('posthook');
 	let nameError = $state<string | null>(null);
+	let slugError = $state<string | null>(null);
 	let createError = $state<string | null>(null);
 	let createBusy = $state(false);
 
@@ -42,8 +45,9 @@
 	async function createEndpoint() {
 		if (createBusy) return;
 		nameError = !name.trim() ? 'Enter a name for the endpoint.' : null;
-		if (nameError) {
-			document.getElementById('ob-name')?.focus();
+		slugError = slug.trim() ? validateSlug(slug) : null;
+		if (nameError || slugError) {
+			document.getElementById(nameError ? 'ob-name' : 'ob-slug')?.focus();
 			return;
 		}
 		createBusy = true;
@@ -51,6 +55,7 @@
 		try {
 			const res = await api.endpoints.create({
 				name: name.trim(),
+				slug: slug.trim() || undefined,
 				verification_preset: preset
 			});
 			endpoint = res.endpoint;
@@ -59,7 +64,13 @@
 				showSecret = true;
 			}
 		} catch (err) {
-			createError = errorMessage(err);
+			const message = errorMessage(err);
+			if (err instanceof ApiError && (err.code === 'invalid_slug' || err.code === 'slug_taken')) {
+				slugError = message;
+				document.getElementById('ob-slug')?.focus();
+			} else {
+				createError = message;
+			}
 		} finally {
 			createBusy = false;
 		}
@@ -145,6 +156,29 @@
 						value={name}
 						error={nameError}
 						oninput={(e) => onNameInput(e.currentTarget.value)}
+						onkeydown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								void createEndpoint();
+							}
+						}}
+					/>
+					<Input
+						id="ob-slug"
+						label="Ingress slug"
+						placeholder="random UUID by default"
+						hint="Leave blank to generate a random ID. Or choose lowercase letters, numbers, hyphens, or underscores."
+						optional
+						mono
+						prefix="/"
+						autocomplete="off"
+						spellcheck={false}
+						value={slug}
+						error={slugError}
+						oninput={(e) => {
+							slug = e.currentTarget.value;
+							slugError = null;
+						}}
 						onkeydown={(e) => {
 							if (e.key === 'Enter') {
 								e.preventDefault();

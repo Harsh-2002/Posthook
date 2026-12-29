@@ -71,10 +71,12 @@ Rules:
 
 - Use the `blood` skill and 0.0.25 syntax (`pub`, `let`, `if x is .Some(v)`, `try/catch`,
   `sql"..."`/`sql.exec`, services via `needs { ... }`). Follow existing namespace/file placement.
-- Routes: management API under `/api/v1/*` handled by `api.blood` dispatch + handlers; ingress
-  `/in/{path}` in `ingest.blood`; SSE `/api/v1/stream` in `web.blood`/`stream.blood`; `/healthz`,
-  `/readyz`, and aggregate Prometheus `/metrics` in `web.blood` (`metrics.blood` helpers). `/metrics`
-  is unauthenticated in both modes and must never expose IDs, slugs, URLs, or secrets.
+- Routes: management API under `/api/v1/*` handled by `api.blood` dispatch + handlers; ingress at
+  direct-root `/{slug}` (and `/{slug}/...` subpaths for an existing slug) in `ingest.blood`, with
+  console/API/static reserved paths taking precedence and `/in/*` returning 404; SSE
+  `/api/v1/stream` in `web.blood`/`stream.blood`; `/healthz`, `/readyz`, and aggregate Prometheus
+  `/metrics` in `web.blood` (`metrics.blood` helpers). `/metrics` is unauthenticated in both modes
+  and must never expose IDs, slugs, URLs, or secrets.
 - Auth: `authenticate` in `auth.blood`; cookie sessions carry CSRF (`X-Posthook-CSRF`) plus
   Origin check for mutations; API keys use bearer `phk_...` with scopes. Public mode has no auth
   layer but must keep feature parity with private mode.
@@ -86,9 +88,12 @@ Rules:
   migrating or generating a master key and must not print secrets.
 - Secrets: endpoint/destination secrets and extra headers are AES-256-GCM sealed with the master
   key; never log/print secrets, tokens, master keys, or raw untrusted bodies unnecessarily.
-- Endpoint URLs: `slug` is an auto-generated internal path token; there is no user-entered slug.
-  `POST /api/v1/endpoints/{id}/rotate-url` generates a new unique slug; the old ingress URL returns
-  404 immediately while routes/events/deliveries/secret remain. Audit the action without slugs.
+- Endpoint URLs: `ingress_url` is `{base_url}/{slug}` with no `/in/` prefix. New endpoints default
+  to a random UUIDv7 slug; create/patch (and `ph endpoints create --slug`) accept an optional custom
+  slug validated by `validate_custom_slug` (1–64 lowercase letters/numbers/hyphens/underscores,
+  alphanumeric ends, reserved console/API paths rejected, unique 409 on conflict). `POST /api/v1/endpoints/{id}/rotate-url`
+  generates a new random UUIDv7 slug (or accepts `{slug?}`); old ingress URLs return 404 immediately
+  while routes/events/deliveries/secret remain. Audit actions without slugs.
 - Deleting an endpoint permanently deletes its routes, events, event bodies, deliveries, and
   attempts in one transaction; active ingress returns 404.
 - Event delivery is durable at-least-once; worker/replay paths must preserve lease fencing and
@@ -106,9 +111,9 @@ Rules:
   to SSE events. No manual pause/resume control or “updated at” clock.
 - Session store/API client handle CSRF automatically. Fetch errors map via `errorMessage`.
   Public/private UI differences are auth-only (no mode labels in app chrome).
-- Endpoint UI: creating asks only name + verification; ingress URL is generated, shown with a
-  Copy control and confirmed **Rotate URL** action; editing changes name/verification/replay
-  tolerance only; delete is in the endpoint header with confirmation. Event filters sync to the URL
+- Endpoint UI: creating asks name, optional custom ingress slug, and verification; ingress URL is
+  `/{slug}`, shown with Copy and confirmed **Rotate URL** actions; editing changes name, custom
+  slug/verification/replay tolerance; delete is in the endpoint header with confirmation. Event filters sync to the URL
   (`q`, `event_type`, `method`, `sig`, `range`, `from`, `to`); the route editor guards unsaved
   changes on cancel, tab/page navigation, and unload. Audit log is a separate `/audit` page linked
   from Configure/More, refreshed on SSE `config.updated` (never poll).

@@ -51,10 +51,6 @@ export default defineConfig({
 				ws: false,
 				timeout: 0,
 				proxyTimeout: 0
-			},
-			'/in': {
-				target: apiOrigin,
-				changeOrigin: false
 			}
 		}
 	},

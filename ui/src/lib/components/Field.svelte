@@ -15,7 +15,7 @@
 
 <div class="field">
 	<label class="field-label" for={htmlFor}>
-		{label}{#if optional}<span class="muted"> (optional)</span>{/if}
+		{label}{#if optional}<span class="muted optional-tag">(optional)</span>{/if}
 	</label>
 	{@render children()}
 	{#if hint}
@@ -30,6 +30,11 @@
 </div>
 
 <style>
+	.optional-tag {
+		margin-left: 0.35em;
+		font-weight: var(--weight-regular);
+	}
+
 	.field-error :global(svg) {
 		flex: 0 0 auto;
 		margin-top: var(--space-half);

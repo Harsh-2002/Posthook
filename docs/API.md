@@ -7,7 +7,7 @@ PostHook runs in one of two modes selected by environment at startup:
 - **Private (default):** owner setup/sign-in and scoped API keys are required. `GET /api/v1/session` returns `setup_required`, `signed_in`, or `signed_out`.
 - **Public (`POSTHOOK_PUBLIC=1` / `POSTHOOK_PUBLIC=true`, or `POSTHOOK_ACCESS=public`):** no authentication and no CSRF requirement. `GET /api/v1/session` returns `{"state":"public"}`. The console opens directly on the overview; `/setup` and `/login` redirect there. `POST /api/v1/setup` returns `409 setup_disabled`, `POST /api/v1/session` returns `403 auth_disabled`. Every management API route is available without a cookie or key.
 
-All management routes live under `/api/v1`. Ingress routes live under `/in/{slug}`.
+All management routes live under `/api/v1`. Ingress routes live directly at the root: `/{slug}` (with optional `/{slug}/...` subpaths). `/in/*` is not an ingress route and returns 404.
 JSON field names are `snake_case`. Timestamps are integer Unix milliseconds (UTC).
 Errors: `{"error":{"code":"...","message":"..."}}` with an HTTP status.
 
@@ -66,18 +66,15 @@ Password minimum 12 characters. Session cookie is `HttpOnly; SameSite=Lax; Path=
 `{id, name, slug, verification_preset, secret_hint: string|null, previous_secret_hint: string|null, previous_secret_until_ms: number|null, reject_invalid, replay_tolerance_s, paused: bool, created_at_ms, updated_at_ms, ingress_url, event_count, route_count}`
 
 - `GET /api/v1/endpoints` → `{data:[Endpoint]}`
-- `POST /api/v1/endpoints` `{name, verification_preset?: "posthook"|"github"|"stripe"|"none", secret?, reject_invalid?: bool}` → 201 `{endpoint: Endpoint, secret: string|null}` (`secret` returned once). The ingress URL path is generated uniquely from the name.
+- `POST /api/v1/endpoints` `{name, slug?: string, verification_preset?: "posthook"|"github"|"stripe"|"none", secret?, reject_invalid?: bool}` → 201 `{endpoint: Endpoint, secret: string|null}` (`secret` returned once). If `slug` is omitted or blank, a random UUIDv7 slug is generated. Custom slugs must be 1–64 lowercase letters, numbers, hyphens, or underscores, start and end with a letter or number, and not be reserved (`api`, `in`, `healthz`, `readyz`, `metrics`, `login`, `setup`, `endpoints`, `events`, `destinations`, `deliveries`, `dead-letters`, `api-keys`, `audit`, `settings`). Invalid slugs return `400 invalid_slug`; duplicate slugs return `409 slug_taken`.
 - `GET /api/v1/endpoints/{id}` → `{endpoint: Endpoint}`
-- `PATCH /api/v1/endpoints/{id}` partial `{name?, verification_preset?, reject_invalid?, replay_tolerance_s?, paused?}` → `{endpoint: Endpoint}`
+- `PATCH /api/v1/endpoints/{id}` partial `{name?, slug?, verification_preset?, reject_invalid?, replay_tolerance_s?, paused?}` → `{endpoint: Endpoint}`. Changing `slug` stops the old ingress URL immediately (404); routes, events, deliveries, and the secret are kept.
 - `DELETE /api/v1/endpoints/{id}` → 204; permanently deletes the endpoint and its routes, events, deliveries, and attempts.
 - `POST /api/v1/endpoints/{id}/rotate-secret` `{secret?}` → `{endpoint: Endpoint, secret: string}`
-- `POST /api/v1/endpoints/{id}/rotate-url` `{}` → `{endpoint: Endpoint}`; generates a new unique
-  ingress path token. The previous ingress URL stops resolving immediately (404). Routes, events,
-  deliveries, and the signing secret are kept; historical events retain their stored `path`.
-- `POST /api/v1/endpoints/{id}/test-event` `{body?}` → 201 `{id: string}` (synthetic locally-injected event)
+- `POST /api/v1/endpoints/{id}/rotate-url` `{slug?}` → `{endpoint: Endpoint}`; with no `slug` (or a blank one) generates a new random UUIDv7 slug, otherwise applies the validated custom slug (which must differ from the current slug). The previous ingress URL stops resolving immediately (404). Routes, events, deliveries, and the signing secret are kept; historical events retain their stored `path`.
+- `POST /api/v1/endpoints/{id}/test-event` `{body?}` → 201 `{id: string}` (synthetic locally-injected event; stored `path` is `/{slug}`)
 
-`ingress_url` = `{base_url}/in/{slug}`; `slug` is the generated ingress path token, not a user-entered slug.
-Rotating the URL records an `endpoint.rotate_url` audit entry without including either URL token.
+`ingress_url` = `{base_url}/{slug}` directly after the base URL; there is no `/in/` prefix. Rotating or renaming the URL records audit metadata without including any slug or URL token.
 
 ## Destinations
 
@@ -85,7 +82,7 @@ Rotating the URL records an `endpoint.rotate_url` audit entry without including 
 `{id, name, url, method, signing_secret_hint: string|null, previous_signing_secret_hint: string|null, previous_signing_secret_until_ms: number|null, extra_header_names: [string], timeout_ms: number|null, ssrf_policy: "public"|"private", allow_http: bool, paused: bool, breaker_open_until_ms: number|null, created_at_ms, updated_at_ms}`
 
 - `GET /api/v1/destinations` → `{data:[Destination]}`
-- `POST /api/v1/destinations` `{name, url, method?: "POST"|"PUT"|"PATCH", signing_secret?, headers?: [{name,value}], timeout_ms?: number|null, ssrf_policy?, allow_http?: bool, paused?: bool}` → 201 `{destination: Destination, signing_secret: string|null}` (generated secret returned once)
+- `POST /api/v1/destinations` `{name, url, method?: "POST"|"PUT"|"PATCH", signing_secret?, headers?: [{name,value}], timeout_ms?: number|null, ssrf_policy?, allow_http?: bool, paused?: bool}` → 201 `{destination: Destination, signing_secret: string|null}` (generated secret returned once). Plain `http://` destinations require both the instance setting `allow_http_destinations` and the destination's `allow_http: true`.
 - `GET /api/v1/destinations/{id}` → `{destination: Destination}`
 - `PATCH /api/v1/destinations/{id}` partial (same fields without `signing_secret`) → `{destination: Destination}`
 - `DELETE /api/v1/destinations/{id}` → 204, or 409 if referenced by a route

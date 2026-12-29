@@ -90,11 +90,13 @@ json_py 'import json,sys; d=json.loads(sys.argv[1]); assert d.get("ok") is True'
 timeout 2 curl -sN "$BASE/api/v1/stream" >"$TMP/sse.txt" 2>/dev/null || true
 grep -q '^event: ready' "$TMP/sse.txt" || fail "SSE stream did not emit a ready frame"
 
-# Create an endpoint through the CLI and send a webhook to its ingress URL.
-"$BIN" endpoints create "Smoke endpoint" --preset none --url "$BASE" >"$TMP/create.json"
+# Create an endpoint through the CLI with a custom slug and send a webhook to its direct-root URL.
+"$BIN" endpoints create "Smoke endpoint" --slug smoke-cli-hook --preset none --url "$BASE" >"$TMP/create.json"
 EP_ID=$(json_py 'import json,sys; print(json.loads(sys.argv[1])["endpoint"]["id"])' "$(cat "$TMP/create.json")")
 INGRESS=$(json_py 'import json,sys; print(json.loads(sys.argv[1])["endpoint"]["ingress_url"])' "$(cat "$TMP/create.json")")
 [ -n "$EP_ID" ] && [ -n "$INGRESS" ] || fail "endpoint create response did not contain id/ingress_url"
+json_py 'import json,sys; e=json.loads(sys.argv[1])["endpoint"]; assert e["slug"] == "smoke-cli-hook"; assert e["ingress_url"] == sys.argv[2] + "/smoke-cli-hook"' "$(cat "$TMP/create.json")" "$BASE" ||
+	fail "CLI --slug did not create a direct-root custom ingress URL"
 
 code=$(http_code "$TMP/ingest.json" -X POST "$INGRESS?smoke=1" \
 	-H 'Content-Type: application/json' -H 'X-Smoke-Header: headerneedle' \
@@ -134,6 +136,41 @@ json_py 'import json,sys; d=json.loads(sys.argv[1]); assert len(d["data"]) == 1;
 curl -fsS "$BASE/api/v1/events?event_type=push" >"$TMP/type-global.json"
 json_py 'import json,sys; d=json.loads(sys.argv[1]); assert len(d["data"]) == 1' "$(cat "$TMP/type-global.json")" ||
 	fail "global event_type filter did not use the type index correctly"
+json_py 'import json,re,sys; e=json.loads(sys.argv[1])["endpoint"]; assert e["ingress_url"] == sys.argv[2] + "/" + e["slug"]; assert "/in/" not in e["ingress_url"]; assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", e["slug"])' "$(cat "$TMP/gh-create.json")" "$BASE" ||
+	fail "API-created endpoint did not get a direct-root random UUIDv7 ingress URL"
+
+# Custom slugs: choose, validate, conflict, rename, and remove /in/.
+code=$(http_code "$TMP/custom-create.json" -X POST "$BASE/api/v1/endpoints" -H 'Content-Type: application/json' \
+	-d '{"name":"Custom route endpoint","verification_preset":"none","slug":"smoke-custom-hook"}')
+[ "$code" = "201" ] || fail "custom-slug endpoint create returned $code (expected 201)"
+CUSTOM_ID=$(json_py 'import json,sys; e=json.loads(sys.argv[1])["endpoint"]; assert e["slug"] == "smoke-custom-hook"; assert e["ingress_url"] == sys.argv[2] + "/smoke-custom-hook"; print(e["id"])' "$(cat "$TMP/custom-create.json")" "$BASE") ||
+	fail "custom slug endpoint response was wrong"
+code=$(http_code "$TMP/custom-dup.json" -X POST "$BASE/api/v1/endpoints" -H 'Content-Type: application/json' \
+	-d '{"name":"Duplicate slug","verification_preset":"none","slug":"smoke-custom-hook"}')
+[ "$code" = "409" ] || fail "duplicate custom slug returned $code (expected 409)"
+code=$(http_code "$TMP/custom-reserved.json" -X POST "$BASE/api/v1/endpoints" -H 'Content-Type: application/json' \
+	-d '{"name":"Reserved slug","verification_preset":"none","slug":"api"}')
+[ "$code" = "400" ] || fail "reserved custom slug returned $code (expected 400)"
+code=$(http_code "$TMP/custom-invalid.json" -X POST "$BASE/api/v1/endpoints" -H 'Content-Type: application/json' \
+	-d '{"name":"Invalid slug","verification_preset":"none","slug":"Bad Slug"}')
+[ "$code" = "400" ] || fail "invalid custom slug returned $code (expected 400)"
+code=$(http_code "$TMP/custom-ingest.json" -X POST "$BASE/smoke-custom-hook" -H 'Content-Type: application/json' -d '{"hello":"custom-marker"}')
+[ "$code" = "202" ] || fail "custom root ingress returned $code (expected 202)"
+code=$(http_code "$TMP/legacy-in.json" -X POST "$BASE/in/smoke-custom-hook" -H 'Content-Type: application/json' -d '{"hello":"legacy"}')
+[ "$code" = "404" ] || fail "legacy /in/ ingress returned $code (expected 404)"
+curl -fsS -X PATCH "$BASE/api/v1/endpoints/$CUSTOM_ID" -H 'Content-Type: application/json' \
+	-d '{"slug":"smoke-renamed-hook"}' >"$TMP/custom-rename.json"
+RENAMED_INGRESS=$(json_py 'import json,sys; e=json.loads(sys.argv[1])["endpoint"]; assert e["slug"] == "smoke-renamed-hook"; assert e["ingress_url"] == sys.argv[2] + "/smoke-renamed-hook"; print(e["ingress_url"])' "$(cat "$TMP/custom-rename.json")" "$BASE") ||
+	fail "custom slug rename response was wrong"
+code=$(http_code "$TMP/custom-old.json" -X POST "$BASE/smoke-custom-hook" -H 'Content-Type: application/json' -d '{"hello":"old"}')
+[ "$code" = "404" ] || fail "old custom slug returned $code (expected 404)"
+code=$(http_code "$TMP/custom-rename-ingest.json" -X POST "$RENAMED_INGRESS" -H 'Content-Type: application/json' -d '{"hello":"renamed-marker"}')
+[ "$code" = "202" ] || fail "renamed root ingress returned $code (expected 202)"
+"$BIN" send smoke-renamed-hook --body '{"hello":"cli-marker"}' --url "$BASE" >"$TMP/send.json"
+grep -q '"status":"queued"' "$TMP/send.json" || fail "ph send did not post to the direct-root slug"
+"$BIN" events --search cli-marker --url "$BASE" >"$TMP/search-cli.json"
+json_py 'import json,sys; d=json.loads(sys.argv[1]); assert len(d["data"]) == 1; assert d["data"][0]["path"] == "/smoke-renamed-hook"' "$(cat "$TMP/search-cli.json")" ||
+	fail "ph send event was not stored at the direct-root path"
 
 # Rotate ingress URL: old URL 404s, new URL accepts and keeps existing events.
 curl -fsS -X POST "$BASE/api/v1/endpoints/$EP_ID/rotate-url" -H 'Content-Type: application/json' -d '{}' >"$TMP/rotate.json"
@@ -161,10 +198,10 @@ code=$(http_code "$TMP/audit-bad.json" "$BASE/api/v1/audit?from_ms=nope")
 curl -fsS -D "$TMP/metrics.headers" "$BASE/metrics" -o "$TMP/metrics.txt"
 grep -qi '^content-type: text/plain; version=0.0.4' "$TMP/metrics.headers" || fail "/metrics content-type is wrong"
 grep -qi '^cache-control: no-store' "$TMP/metrics.headers" || fail "/metrics is missing no-store"
-grep -q '^posthook_events_stored 3$' "$TMP/metrics.txt" || fail "/metrics events_stored is wrong"
-grep -q '^posthook_endpoints 2$' "$TMP/metrics.txt" || fail "/metrics endpoints gauge is wrong"
+grep -q '^posthook_events_stored 6$' "$TMP/metrics.txt" || fail "/metrics events_stored is wrong"
+grep -q '^posthook_endpoints 3$' "$TMP/metrics.txt" || fail "/metrics endpoints gauge is wrong"
 grep -q '^posthook_deliveries{status="dead"} 0$' "$TMP/metrics.txt" || fail "/metrics does not zero-fill delivery statuses"
-for needle in "$EP_ID" "$INGRESS" "$NEW_INGRESS" "POSTHOOK_MASTER_KEY"; do
+for needle in "$EP_ID" "$INGRESS" "$NEW_INGRESS" "$RENAMED_INGRESS" "POSTHOOK_MASTER_KEY"; do
 	if grep -qF "$needle" "$TMP/metrics.txt"; then
 		fail "/metrics leaked identifiers or secrets"
 	fi

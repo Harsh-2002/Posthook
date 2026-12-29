@@ -3,7 +3,7 @@ namespace posthook
 test "filter matching fields and operators" {
     let hs: Vec<HeaderPair> = [HeaderPair { name: "X-Event", value: "push" }]
     let body: Vec<u8> = std.bytes.of_str("{\"action\":\"opened\",\"nested\":{\"n\":3,\"ok\":true}}")
-    let mat: EventMat = EventMat { method: "POST", path: "/in/demo", query: "branch=main&x=1", headers: hs, body }
+    let mat: EventMat = EventMat { method: "POST", path: "/demo", query: "branch=main&x=1", headers: hs, body }
     let f: Filter = Filter { match_mode: "all", conditions: [
         Condition { field: "method", name: "", op: "equals", value: "POST" },
         Condition { field: "header", name: "x-event", op: "equals", value: "push" },
@@ -14,7 +14,7 @@ test "filter matching fields and operators" {
     assert filter_matches(.Some(filter_to_json(f)), mat)
     let f2: Filter = Filter { match_mode: "any", conditions: [
         Condition { field: "header", name: "x-missing", op: "exists", value: "" },
-        Condition { field: "path", name: "", op: "starts_with", value: "/in/" },
+        Condition { field: "path", name: "", op: "starts_with", value: "/" },
     ] }
     assert filter_matches(.Some(filter_to_json(f2)), mat)
     let f3: Filter = Filter { match_mode: "all", conditions: [
@@ -28,7 +28,7 @@ test "envelope transform includes event metadata and body" {
     provide { std.Log.Null } {
     let ev: EventRow = EventRow {
         id: "evt_1", endpoint_id: "ep_1", received_at_ms: 1700000000000,
-        method: "POST", path: "/in/demo", query: "a=1",
+        method: "POST", path: "/demo", query: "a=1",
         headers_json: "[[]]", content_type: "application/json", remote_ip: .None,
         signature_state: "verified", signature_preset: "posthook", event_type: "",
         external_id: .None, idempotency_kind: "none", idempotency_key: "none:evt_1",

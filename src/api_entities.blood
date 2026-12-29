@@ -173,6 +173,7 @@ pub struct EndpointCreateReq {
     pub verification_preset: Option<str> = .None,
     pub secret: Option<str> = .None,
     pub reject_invalid: Option<bool> = .None,
+    pub slug: Option<str> = .None,
 }
 
 @derive(std.Json)
@@ -182,11 +183,17 @@ pub struct EndpointPatchReq {
     pub reject_invalid: Option<bool> = .None,
     pub replay_tolerance_s: Option<i64> = .None,
     pub paused: Option<bool> = .None,
+    pub slug: Option<str> = .None,
 }
 
 @derive(std.Json)
 pub struct SecretReq {
     pub secret: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct RotateUrlReq {
+    pub slug: Option<str> = .None,
 }
 
 @derive(std.Json)
@@ -204,60 +211,24 @@ pub struct EndpointListResponse {
     pub data: Vec<EndpointView>,
 }
 
-fn slugify_base(name: str) -> str {
-    let lower: str = std.text.lower(name)
-    let out: str = std.text.with_capacity(lower.len())
-    let prev_dash: bool = false
-    for i in 0..lower.len() {
-        let b: u8 = lower.byte(i)
-        let ok: bool = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
-        if ok {
-            out.push_scalar(b.to_u32())
-            prev_dash = false
-        } else if !prev_dash && out.len() > 0 {
-            out.push("-")
-            prev_dash = true
-        }
-    }
-    let raw: str = out.trim().clone()
-    let start: u64 = 0
-    while start < raw.len() && raw.byte(start) == '-' { start += 1 }
-    let end: u64 = raw.len()
-    while end > start && raw.byte(end - 1) == '-' { end -= 1 }
-    if end <= start { return "endpoint" }
-    let cap_end: u64 = if end - start > 48 { start + 48 } else { end }
-    let trimmed: str = raw[start..cap_end].clone()
-    if trimmed.len() == 0 { "endpoint" } else { trimmed }
-}
-
 fn slug_exists(slug: str, except_id: str) -> bool needs { sql.Db } fails { sql.Error } {
     let id: Option<str> = sql.scalar_opt<str>("SELECT id FROM endpoints WHERE slug = ?", [sql.text(slug)])?
     if id is .Some(found) { return found != except_id }
     false
 }
 
-fn generated_unique_slug(name: str) -> str needs { sql.Db, std.sys.Random } fails { sql.Error, std.os.Errno } {
-    let base: str = slugify_base(name)
+fn random_unique_slug_except(old_slug: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, std.os.Errno } {
     let i: u64 = 0
     while i < 10 {
-        let suffix: str = std.enc.hex_str(random_bytes(3)?.view_of())
-        let candidate: str = "$base-$suffix"
-        if !slug_exists(candidate, "")? { return candidate }
-        i += 1
-    }
-    "endpoint-${std.enc.hex_str(random_bytes(4)?.view_of())}"
-}
-
-fn rotated_unique_slug(name: str, old_slug: str) -> str needs { sql.Db, std.sys.Random } fails { sql.Error, std.os.Errno } {
-    let base: str = slugify_base(name)
-    let i: u64 = 0
-    while i < 20 {
-        let suffix: str = std.enc.hex_str(random_bytes(4)?.view_of())
-        let candidate: str = if i < 10 { "$base-$suffix" } else { "endpoint-$suffix" }
+        let candidate: str = new_uuid_v7()?
         if candidate != old_slug && !slug_exists(candidate, "")? { return candidate }
         i += 1
     }
-    "endpoint-${std.enc.hex_str(random_bytes(8)?.view_of())}"
+    new_uuid_v7()?
+}
+
+fn random_unique_slug() -> str needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error, std.os.Errno } {
+    random_unique_slug_except("")?
 }
 
 pub fn endpoints_list() -> http.Response needs { sql.Db } fails { sql.Error } {
@@ -278,7 +249,14 @@ pub fn endpoints_create(req: http.Request, ctx: AuthCtx, state: AppState) -> htt
     if preset != "posthook" && preset != "github" && preset != "stripe" && preset != "none" {
         return api_error(400, "invalid_preset", "Preset must be posthook, github, stripe, or none.")
     }
-    let slug: str = generated_unique_slug(name)?
+    let slug: str = if body.slug is .Some(raw) && raw.trim().len() > 0 {
+        let s: str = raw.trim().clone()
+        if validate_custom_slug(s) is .Some(msg) { return api_error(400, "invalid_slug", msg) }
+        if slug_exists(s, "")? { return api_error(409, "slug_taken", "That ingress slug is already in use.") }
+        s
+    } else {
+        random_unique_slug()?
+    }
     let id: str = new_id("ep")?
     let now: i64 = now_ms()
     let generated: bool = body.secret is .None || (body.secret is .Some(s) && s.len() == 0)
@@ -332,32 +310,56 @@ pub fn endpoints_patch(req: http.Request, ctx: AuthCtx, id: str) -> http.Respons
     let .Some(row) = endpoint_by_id(id.clone())? else { return api_error(404, "not_found", "Endpoint not found.") }
     let body: EndpointPatchReq = std.json.decode_bytes<EndpointPatchReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected a JSON patch object.") }
     let now: i64 = now_ms()
+    let reject_patch: Option<bool> = body.reject_invalid
+    let paused_patch: Option<bool> = body.paused
+    let new_name: Option<str> = .None
     if body.name is .Some(v) {
         let name: str = v.trim().clone()
         if name.len() < 1 || name.len() > 80 { return api_error(400, "invalid_name", "Name must be 1–80 characters.") }
-        let _ = sql.exec("UPDATE endpoints SET name = ?, updated_at_ms = ? WHERE id = ?", [sql.text(name), sql.int(now), sql.text(id.clone())])?
+        new_name = .Some(name)
     }
+    let new_preset: Option<str> = .None
     if body.verification_preset is .Some(p) {
         if p != "posthook" && p != "github" && p != "stripe" && p != "none" {
             return api_error(400, "invalid_preset", "Preset must be posthook, github, stripe, or none.")
         }
-        let _ = sql.exec("UPDATE endpoints SET verification_preset = ?, updated_at_ms = ? WHERE id = ?", [sql.text(p), sql.int(now), sql.text(id.clone())])?
+        new_preset = .Some(p)
     }
-    if body.reject_invalid is .Some(v) {
-        let _ = sql.exec("UPDATE endpoints SET reject_invalid = ?, updated_at_ms = ? WHERE id = ?", [sql.bool(v), sql.int(now), sql.text(id.clone())])?
-    }
+    let new_tolerance: Option<i64> = .None
     if body.replay_tolerance_s is .Some(v) {
         if v < 0 || v > 86_400 { return api_error(400, "invalid_tolerance", "Replay tolerance must be 0–86400 s.") }
+        new_tolerance = .Some(v)
+    }
+    let new_slug: Option<str> = .None
+    if body.slug is .Some(raw) {
+        let s: str = raw.trim().clone()
+        if validate_custom_slug(s) is .Some(msg) { return api_error(400, "invalid_slug", msg) }
+        if slug_exists(s, id)? { return api_error(409, "slug_taken", "That ingress slug is already in use.") }
+        new_slug = .Some(s)
+    }
+    if new_name is .Some(name) {
+        let _ = sql.exec("UPDATE endpoints SET name = ?, updated_at_ms = ? WHERE id = ?", [sql.text(name), sql.int(now), sql.text(id.clone())])?
+    }
+    if new_preset is .Some(p) {
+        let _ = sql.exec("UPDATE endpoints SET verification_preset = ?, updated_at_ms = ? WHERE id = ?", [sql.text(p), sql.int(now), sql.text(id.clone())])?
+    }
+    if reject_patch is .Some(v) {
+        let _ = sql.exec("UPDATE endpoints SET reject_invalid = ?, updated_at_ms = ? WHERE id = ?", [sql.bool(v), sql.int(now), sql.text(id.clone())])?
+    }
+    if new_tolerance is .Some(v) {
         let _ = sql.exec("UPDATE endpoints SET replay_tolerance_s = ?, updated_at_ms = ? WHERE id = ?", [sql.int(v), sql.int(now), sql.text(id.clone())])?
     }
-    if body.paused is .Some(v) {
+    if paused_patch is .Some(v) {
         if v {
             let _ = sql.exec("UPDATE endpoints SET paused_at_ms = COALESCE(paused_at_ms, ?), updated_at_ms = ? WHERE id = ?", [sql.int(now), sql.int(now), sql.text(id.clone())])?
         } else {
             let _ = sql.exec("UPDATE endpoints SET paused_at_ms = NULL, updated_at_ms = ? WHERE id = ?", [sql.int(now), sql.text(id.clone())])?
         }
     }
-    let fresh: EndpointRow = sql.query_one<EndpointRow>("SELECT * FROM endpoints WHERE id = ?", [sql.text(id.clone())])?
+    if new_slug is .Some(s) {
+        let _ = sql.exec("UPDATE endpoints SET slug = ?, updated_at_ms = ? WHERE id = ?", [sql.text(s), sql.int(now), sql.text(id)])?
+    }
+    let fresh: EndpointRow = sql.query_one<EndpointRow>("SELECT * FROM endpoints WHERE id = ?", [sql.text(id)])?
     audit_best_effort(actor_type_of(ctx), ctx.actor_id, "endpoint.update", "endpoint", id, "{}")
     api_ok(200, EndpointEnvelope { endpoint: endpoint_view(fresh, load_settings()?.base_url)? })
 }
@@ -378,9 +380,18 @@ pub fn endpoints_delete(_req: http.Request, ctx: AuthCtx, id: str) -> http.Respo
     no_content()
 }
 
-pub fn endpoints_rotate_url(_req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error, std.os.Errno } {
+pub fn endpoints_rotate_url(req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error, std.os.Errno } {
     let .Some(row) = endpoint_by_id(id)? else { return api_error(404, "not_found", "Endpoint not found.") }
-    let new_slug: str = rotated_unique_slug(row.name, row.slug)?
+    let body: RotateUrlReq = std.json.decode_bytes<RotateUrlReq>(req.body_bytes()) ?? RotateUrlReq {}
+    let new_slug: str = if body.slug is .Some(raw) && raw.trim().len() > 0 {
+        let s: str = raw.trim().clone()
+        if validate_custom_slug(s) is .Some(msg) { return api_error(400, "invalid_slug", msg) }
+        if s == row.slug { return api_error(400, "invalid_slug", "Choose a different slug from the current one.") }
+        if slug_exists(s, id)? { return api_error(409, "slug_taken", "That ingress slug is already in use.") }
+        s
+    } else {
+        random_unique_slug_except(row.slug)?
+    }
     let now: i64 = now_ms()
     let _ = sql.exec(
         "UPDATE endpoints SET slug = ?, updated_at_ms = ? WHERE id = ? AND deleted_at_ms IS NULL",
@@ -437,7 +448,7 @@ pub fn endpoints_test_event(req: http.Request, ctx: AuthCtx, id: str) -> http.Re
         endpoint: ep,
         received_at_ms: now,
         method: "POST",
-        path: "/in/${ep.slug}",
+        path: "/${ep.slug}",
         query: "",
         headers_json: "[[\"Content-Type\",\"application/json\"]]",
         body: bytes,

@@ -60,9 +60,7 @@
 	let deliveries = $derived(data?.deliveries ?? []);
 	let ingressUrl = $derived(
 		endpoint?.ingress_url ??
-			(typeof location !== 'undefined' && event
-				? `${location.origin}/in/${event.endpoint_slug}`
-				: '')
+			(typeof location !== 'undefined' && event ? `${location.origin}/${event.endpoint_slug}` : '')
 	);
 	let resolvedRoutesHref = $derived(
 		routesHref ?? (event ? `/endpoints/${event.endpoint_id}?tab=routes` : '/endpoints')
@@ -596,6 +594,16 @@
 		color: var(--color-accent-hover);
 	}
 
+	@media (pointer: coarse) {
+		.summary-link {
+			display: inline-flex;
+			align-items: center;
+			min-height: var(--target-coarse);
+			padding-inline: var(--space-2);
+			margin-inline: calc(-1 * var(--space-2));
+		}
+	}
+
 	.insp-panel {
 		display: flex;
 		flex-direction: column;
@@ -674,6 +682,30 @@
 	@media (max-width: 767px) {
 		.insp-title {
 			flex-basis: 100%;
+		}
+
+		.insp-h {
+			font-size: var(--text-lg);
+			line-height: var(--leading-lg);
+		}
+	}
+
+	@media (max-width: 479px) {
+		.insp-actions {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			width: 100%;
+		}
+
+		.insp-actions :global(.btn) {
+			width: 100%;
+			min-height: var(--target-coarse);
+			padding-inline: var(--space-2);
+			white-space: normal;
+		}
+
+		.insp-actions :global(.btn:last-child:nth-child(odd)) {
+			grid-column: 1 / -1;
 		}
 	}
 </style>

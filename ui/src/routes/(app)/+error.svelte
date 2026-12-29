@@ -19,7 +19,7 @@
 
 <div class="page">
 	<div class="panel">
-		<EmptyState icon={status === 404 ? 'search' : 'alert-circle'} {title} centered>
+		<EmptyState icon={status === 404 ? 'search' : 'alert-circle'} {title} titleTag="h1" centered>
 			{detail}
 			{#snippet actions()}
 				{#if status !== 403 && status !== 404}

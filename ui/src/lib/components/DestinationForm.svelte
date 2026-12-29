@@ -45,6 +45,7 @@
 	let editingHeaders = $state(false);
 
 	let errors = $state<Record<string, string | null>>({});
+	let urlTouched = $state(false);
 	let formError = $state<string | null>(null);
 	let statusMessage = $state<string | null>(null);
 	let busy = $state(false);
@@ -83,6 +84,7 @@
 				: [];
 			editingHeaders = false;
 			errors = {};
+			urlTouched = false;
 			formError = null;
 			statusMessage = null;
 			testResult = null;
@@ -94,9 +96,10 @@
 		});
 	});
 
-	let httpGloballyAllowed = $derived(settings?.allow_http_destinations ?? true);
+	let httpGloballyAllowed = $derived(settings?.allow_http_destinations ?? false);
 	let httpAllowed = $derived(allowHttp && httpGloballyAllowed);
 	let urlCheck = $derived(validateDestinationUrl(url, httpAllowed));
+	let urlError = $derived(errors.url ?? (urlTouched || url.length > 0 ? urlCheck.error : null));
 
 	function validateHttpAllowed(): boolean {
 		return httpAllowed;
@@ -303,9 +306,10 @@
 				autocomplete="off"
 				spellcheck={false}
 				bind:value={url}
-				error={errors.url ?? urlCheck.error}
+				error={urlError}
 				hint="Redirects aren't followed. A 3xx response is a permanent failure."
 				oninput={() => (errors = { ...errors, url: null })}
+				onblur={() => (urlTouched = true)}
 			/>
 			{#if urlCheck.warning && !urlCheck.error}
 				<Alert tone="warning" title="Plain http:// destination">{urlCheck.warning}</Alert>

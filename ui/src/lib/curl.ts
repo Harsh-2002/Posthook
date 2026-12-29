@@ -23,9 +23,9 @@ export function buildCurl(
 	ingressUrl: string
 ): string {
 	const query = event.query?.startsWith('?') ? event.query : event.query ? `?${event.query}` : '';
-	const base = ingressUrl.replace(/\/+$/, '');
+	const origin = new URL(ingressUrl).origin;
 	const path = event.path.startsWith('/') ? event.path : `/${event.path}`;
-	const url = `${base}${path}${query}`;
+	const url = `${origin}${path}${query}`;
 	const parts = [`curl -X ${event.method || 'POST'} ${shellQuote(url)}`];
 	for (const [name, value] of event.headers ?? []) {
 		if (OMITTED_HEADERS.has(name.toLowerCase())) continue;

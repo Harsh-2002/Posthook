@@ -118,10 +118,33 @@ fn handle_http(req: http.Request, state: AppState) -> http.Response needs { sql.
         let resp: http.Response = api_ok(200, HealthBody { ok: true, version: VERSION.clone(), mode: if state.public_mode { "public" } else { "private" } })
         return security_headers(move resp, state, settings)
     }
-    if path.starts_with("/in/") {
+    if path == "/in" || path.starts_with("/in/") {
         let settings: Settings = load_settings_or_default()
-        let resp: http.Response = handle_ingest(req, state) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => api_error(503, "store_unavailable", "Could not store the event. Retry shortly.") }
+        let resp: http.Response = api_error(404, "not_found", "Not found.")
         return security_headers(move resp, state, settings)
+    }
+    let slug_candidate: str = ingress_slug_from_path(path)
+    if slug_candidate.len() > 0 && !is_reserved_slug(slug_candidate) && !slug_candidate.starts_with("_") && !slug_candidate.contains(".") {
+        let matched: bool = try {
+            if endpoint_by_slug(slug_candidate)? is .Some(_) { true } else { false }
+        } catch {
+            sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => {
+                let settings: Settings = load_settings_or_default()
+                let resp: http.Response = api_error(503, "store_unavailable", "Could not store the event. Retry shortly.")
+                return security_headers(move resp, state, settings)
+            },
+        }
+        if matched {
+            let settings: Settings = load_settings_or_default()
+            let resp: http.Response = handle_ingest(req, state) catch { sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. } | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => api_error(503, "store_unavailable", "Could not store the event. Retry shortly.") }
+            return security_headers(move resp, state, settings)
+        }
+        let method: http.Method = req.method()
+        if !(method is .Get || method is .Head) {
+            let settings: Settings = load_settings_or_default()
+            let resp: http.Response = api_error(404, "not_found", "Endpoint not found.")
+            return security_headers(move resp, state, settings)
+        }
     }
     let settings: Settings = load_settings_or_default()
     let resp: http.Response = serve_ui(req, state)

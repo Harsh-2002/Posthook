@@ -141,7 +141,7 @@ export POSTHOOK_API_KEY=phk_...          # omit in public mode; or pass --api-ke
 
 ph status
 ph overview
-ph endpoints create "Stripe production" --preset stripe
+ph endpoints create "Stripe production" --slug stripe-production --preset stripe
 ph endpoints list
 ph endpoints delete ep_...
 ph events --endpoint ep_...
@@ -154,9 +154,13 @@ ph keys create "CI runner" --preset operator
 ph settings
 ph api GET /api/v1/overview
 
-# Send a test webhook to an ingress path token or full URL (development/testing)
-ph send stripe-production-a1b2c3 --body '{"hello":"world"}' --header "X-Event: test"
+# Send a test webhook to an ingress slug or full URL (development/testing)
+ph send stripe-production --body '{"hello":"world"}' --header "X-Event: test"
 ```
+
+`ph endpoints create` uses a random UUIDv7 ingress slug unless `--slug <slug>` is supplied (custom
+slugs follow the same lowercase letter/number/hyphen/underscore rules and reserved-path checks as
+the API and console).
 
 Output is JSON so it composes with shell tooling and `jq`. Global options: `--url` (overrides
 `POSTHOOK_URL`, then `POSTHOOK_BASE_URL`, then `http://127.0.0.1:$POSTHOOK_PORT`) and `--api-key`
@@ -179,13 +183,15 @@ printf '%s\n' 'new-password' | ph reset-password [username]
   Public mode disables authentication entirely: the API is open, the console opens straight to the
   overview, and `/setup`/`/login` redirect there. Tokens are stored hashed; secrets are sealed with
   AES-256-GCM and only revealed once at creation/rotation.
-- **Endpoints:** create/list/get/patch/delete, pause/resume, unique auto-generated `/in/{path}`
-  ingress URLs (no slug to fill in) with one-click **Rotate URL** (confirmed, old URL returns 404
-  immediately; routes, events, deliveries, and secret stay), request verification presets
-  **PostHook**, **GitHub**, **Stripe** and **none**, signing secret generation/rotation with
-  previous-secret grace window, reject-invalid toggle, synthetic test-event endpoint. Deleting an
-  endpoint permanently removes its routes, events, deliveries, and attempts from the header Delete
-  action with confirmation.
+- **Endpoints:** create/list/get/patch/delete, pause/resume, unique direct-root `/{slug}` ingress
+  URLs (no `/in/` prefix; random UUIDv7 by default, optional custom slug on create/edit, one-click
+  **Rotate URL** confirmed; old URL returns 404 immediately; routes, events, deliveries, and secret
+  stay), request verification presets **PostHook**, **GitHub**, **Stripe** and **none**, signing
+  secret generation/rotation with previous-secret grace window, reject-invalid toggle, synthetic
+  test-event endpoint. Slugs allow lowercase letters, numbers, hyphens, and underscores (1–64
+  chars, alphanumeric ends); reserved console/API paths are rejected. Deleting an endpoint
+  permanently removes its routes, events, deliveries, and attempts from the header Delete action
+  with confirmation.
 - **Ingress:** any method accepted at the endpoint's generated ingress URL; exact raw bytes,
   headers, query, method and
   content type stored; provider signatures verified in constant time before storage; GitHub
@@ -253,8 +259,8 @@ ui/ (SvelteKit 3 SPA) ──build──► ui/build (200.html + _app/immutable +
                                       ▼
      src/embedded_ui.blood (build-time generated) ──► self-contained ph binary
 Blood binary: src/main.blood ── http.Exchange (src/web.blood) + SseHub.Memory
-   ├── /in/{path}      → ingest.blood: verify signature → store_event transaction → 202
-   │                      └─ publishes event.received
+   ├── /{slug}[/...]   → ingest.blood (existing endpoint slugs; console/API reserved paths win):
+   │                      verify signature → store_event transaction → 202; publishes event.received
    ├── /api/v1/stream  → SSE subscription (src/stream.blood topic); ready + live frames
    ├── /api/v1/*       → api*.blood: session/API-key auth → scope + CSRF → handlers
    ├── /healthz,/readyz,/metrics → health and aggregate Prometheus metrics
@@ -333,6 +339,10 @@ roughly 1–1.5 KB per stored event including its body and delivery/attempt rows
   rate limits or per-route retry overrides. API-key `last_used_at` is updated at most once per
   minute per key; sessions idle-expire after 7 days of inactivity (sliding) and always expire after
   30 days.
+- **Ingress URLs:** capability URLs are `{base_url}/{slug}` directly at the origin root, with
+  optional subpaths accepted for an existing slug. Console/API/operations paths are reserved and
+  cannot be chosen as slugs; `/in/*` is rejected. Anyone with the slug can send events unless
+  request verification rejects them.
 - **Search and audit:** full-text event search uses parameterized `LIKE` over the ordered candidate
   window (including raw headers JSON and body text), not an FTS index; query terms are limited to
   256 bytes and wildcard characters are escaped. Audit entries are best-effort, unfiltered metadata
@@ -382,10 +392,11 @@ work only); use `scripts/build.sh` for any binary that should serve the console.
 
 After `./scripts/build.sh`, `./scripts/smoke.sh ./ph` (optionally pass a port) starts the binary
 with a temporary database and no `POSTHOOK_WEB_DIR`, then checks the embedded console/CSP/PWA, CLI,
-SSE ready frame, ingress, full-text/header search, event-type and time filters, URL rotation, audit
-API, Prometheus metrics, and offline `ph doctor`. CI (`.github/workflows/ci.yml`) runs backend
-`blood check`/`lint`/`test`, console `check`/`lint`/`test:unit`/`build` on Node 26, then builds the
-embedded binary and runs the smoke script.
+SSE ready frame, direct-root ingress, UUIDv7 default/custom/renamed slugs, `/in/` rejection,
+full-text/header search, event-type and time filters, URL rotation, audit API, Prometheus metrics,
+and offline `ph doctor`. CI (`.github/workflows/ci.yml`) runs backend `blood check`/`lint`/`test`,
+console `check`/`lint`/`test:unit`/`build` on Node 26, then builds the embedded binary and runs the
+smoke script.
 
 Deployment notes: run the single binary under a supervisor on a private address, put Caddy (TLS)
 in front, set `POSTHOOK_BASE_URL=https://hooks.example.com`, mount the database + master key on

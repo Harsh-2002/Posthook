@@ -147,7 +147,7 @@
 			width: 100%;
 			white-space: normal;
 			text-align: center;
-			min-height: var(--control-md);
+			min-height: var(--target-coarse);
 			padding-block: var(--space-1);
 		}
 

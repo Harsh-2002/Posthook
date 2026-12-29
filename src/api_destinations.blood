@@ -116,7 +116,7 @@ pub fn destinations_create(req: http.Request, ctx: AuthCtx, state: AppState) -> 
     let allow_http: bool = body.allow_http ?? false
     let url: str = body.url.trim().clone()
     let settings: Settings = load_settings()?
-    if validate_destination_url(url.clone(), ssrf.clone(), allow_http || settings.allow_http_destinations) is .Some(msg) {
+    if validate_destination_url(url.clone(), ssrf.clone(), allow_http && settings.allow_http_destinations) is .Some(msg) {
         return api_error(400, "invalid_url", msg)
     }
     if body.timeout_ms is .Some(t) {
@@ -173,7 +173,7 @@ pub fn destinations_patch(req: http.Request, ctx: AuthCtx, state: AppState, id: 
     let eff_ssrf: str = if body.ssrf_policy is .Some(v) { v.trim().clone() } else { row.ssrf_policy.clone() }
     let eff_allow: bool = if body.allow_http is .Some(v) { v } else { row.allow_http }
     if !valid_ssrf_policy(eff_ssrf.clone()) { return api_error(400, "invalid_policy", "SSRF policy must be public or private.") }
-    if validate_destination_url(eff_url.clone(), eff_ssrf.clone(), eff_allow || settings.allow_http_destinations) is .Some(msg) {
+    if validate_destination_url(eff_url.clone(), eff_ssrf.clone(), eff_allow && settings.allow_http_destinations) is .Some(msg) {
         return api_error(400, "invalid_url", msg)
     }
     if body.name is .Some(v) {

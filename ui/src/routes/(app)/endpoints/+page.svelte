@@ -153,7 +153,7 @@
 						<tr>
 							<td>
 								<a class="row-link" href="/endpoints/{ep.id}">{ep.name}</a>
-								<div class="xs mono muted">/in/{ep.slug}</div>
+								<div class="xs mono muted">/{ep.slug}</div>
 							</td>
 							<td>
 								<div class="url-cell">
@@ -191,7 +191,7 @@
 						{/if}
 					</div>
 					<div class="url-cell">
-						<span class="mono small break" title={ep.ingress_url}>/in/{ep.slug}</span>
+						<span class="mono small break" title={ep.ingress_url}>/{ep.slug}</span>
 						<CopyButton value={ep.ingress_url} label="Copy ingress URL for {ep.name}" />
 					</div>
 					<p class="xs muted">

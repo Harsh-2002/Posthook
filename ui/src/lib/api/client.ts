@@ -281,8 +281,9 @@ export const api = {
 		list(options?: RequestOptions) {
 			return request<{ data: Endpoint[] }>('/endpoints', options);
 		},
-		create(input: EndpointCreateInput) {
+		create(input: EndpointCreateInput, options?: RequestOptions) {
 			return request<{ endpoint: Endpoint; secret: string | null }>('/endpoints', {
+				...options,
 				method: 'POST',
 				body: input
 			});

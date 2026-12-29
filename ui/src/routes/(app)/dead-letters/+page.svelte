@@ -456,14 +456,16 @@
 			{#each items as d (d.id)}
 				<li class="mobile-card" class:is-selected={selected[d.id]}>
 					<div class="row-nowrap card-row">
-						<input
-							type="checkbox"
-							class="card-check"
-							checked={selected[d.id] ?? false}
-							onchange={(e) => toggleSelected(d.id, e.currentTarget.checked)}
-							aria-label="Select dead letter {d.id}, {d.event.method} {d.event.path ||
-								'/'} to {d.destination_name}"
-						/>
+						<label class="card-check-hit">
+							<input
+								type="checkbox"
+								class="card-check"
+								checked={selected[d.id] ?? false}
+								onchange={(e) => toggleSelected(d.id, e.currentTarget.checked)}
+								aria-label="Select dead letter {d.id}, {d.event.method} {d.event.path ||
+									'/'} to {d.destination_name}"
+							/>
+						</label>
 						<div class="grow stack-sm">
 							<div class="row">
 								<MethodBadge method={d.event.method} />
@@ -553,11 +555,25 @@
 		align-items: flex-start;
 	}
 
+	.card-check-hit {
+		position: relative;
+		display: inline-flex;
+		flex: 0 0 auto;
+		margin-top: var(--space-half);
+	}
+
 	.card-check {
 		width: 20px;
 		height: 20px;
-		flex: 0 0 auto;
-		margin-top: var(--space-half);
+		margin: 0;
+	}
+
+	@media (pointer: coarse) {
+		.card-check-hit::before {
+			content: '';
+			position: absolute;
+			inset: -12px;
+		}
 	}
 
 	.card-path {

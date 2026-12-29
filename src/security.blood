@@ -16,6 +16,51 @@ pub fn new_id(prefix: str) -> str needs { std.sys.Random } fails { std.os.Errno 
     "${prefix}_$tok"
 }
 
+/// Generate a lowercase UUIDv7 string for default ingress slugs.
+pub fn new_uuid_v7() -> str needs { std.sys.Clock, std.sys.Random } fails { std.os.Errno } {
+    let ts: u64 = now_ms().to_u64()
+    let bytes: Vec<u8> = random_bytes(16)?
+    bytes[0] = ((ts >> 40u64) & 0xffu64).to_u8()
+    bytes[1] = ((ts >> 32u64) & 0xffu64).to_u8()
+    bytes[2] = ((ts >> 24u64) & 0xffu64).to_u8()
+    bytes[3] = ((ts >> 16u64) & 0xffu64).to_u8()
+    bytes[4] = ((ts >> 8u64) & 0xffu64).to_u8()
+    bytes[5] = (ts & 0xffu64).to_u8()
+    bytes[6] = (bytes[6] & 0x0fu8) | 0x70u8
+    bytes[8] = (bytes[8] & 0x3fu8) | 0x80u8
+    let h: str = std.enc.hex_str(bytes.view_of())
+    "${h[0..8]}-${h[8..12]}-${h[12..16]}-${h[16..20]}-${h[20..32]}"
+}
+
+/// Paths owned by the console, API, and operations endpoints cannot be ingress slugs.
+pub fn is_reserved_slug(s: str) -> bool {
+    s == "api" || s == "in" || s == "healthz" || s == "readyz" || s == "metrics"
+        || s == "login" || s == "setup" || s == "endpoints" || s == "events"
+        || s == "destinations" || s == "deliveries" || s == "dead-letters"
+        || s == "api-keys" || s == "audit" || s == "settings"
+}
+
+/// Validate a user-chosen ingress slug. Returns a user-facing message when invalid.
+pub fn validate_custom_slug(raw: str) -> Option<str> {
+    let s: str = raw.trim()
+    if s.len() == 0 { return .Some("Enter a slug for the ingress URL.") }
+    if s.len() > 64 { return .Some("Slugs can be at most 64 characters.") }
+    let first: u8 = s.byte(0)
+    let first_ok: bool = (first >= 'a' && first <= 'z') || (first >= '0' && first <= '9')
+    if !first_ok { return .Some("Slug must start with a lowercase letter or number.") }
+    let i: u64 = 1
+    while i < s.len() {
+        let b: u8 = s.byte(i)
+        let ok: bool = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
+        if !ok { return .Some("Slug can use lowercase letters, numbers, hyphens, and underscores.") }
+        i += 1
+    }
+    let last: u8 = s.byte(s.len() - 1)
+    if last == '-' || last == '_' { return .Some("Slug must end with a lowercase letter or number.") }
+    if is_reserved_slug(s) { return .Some("That slug is reserved by PostHook. Choose another.") }
+    .None
+}
+
 pub fn sha256_hex(data: [u8]) -> str {
     std.enc.hex_str(std.crypto.sha256(data))
 }

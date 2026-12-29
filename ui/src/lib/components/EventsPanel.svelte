@@ -777,13 +777,15 @@
 							class:row-flash={flashIds[ev.id]}
 						>
 							<div class="card-row">
-								<input
-									type="checkbox"
-									class="card-check"
-									checked={selected[ev.id] ?? false}
-									onchange={(e) => toggleSelected(ev.id, e.currentTarget.checked)}
-									aria-label="Select event {ev.id}, {ev.method} {ev.path || '/'}"
-								/>
+								<label class="card-check-hit">
+									<input
+										type="checkbox"
+										class="card-check"
+										checked={selected[ev.id] ?? false}
+										onchange={(e) => toggleSelected(ev.id, e.currentTarget.checked)}
+										aria-label="Select event {ev.id}, {ev.method} {ev.path || '/'}"
+									/>
+								</label>
 								<div class="grow stack-sm">
 									<div class="row">
 										<MethodBadge method={ev.method} />
@@ -972,11 +974,25 @@
 		min-width: 0;
 	}
 
-	.card-check {
-		width: 18px;
-		height: 18px;
+	.card-check-hit {
+		position: relative;
+		display: inline-flex;
 		flex: 0 0 auto;
 		margin-top: 2px;
+	}
+
+	.card-check {
+		width: 20px;
+		height: 20px;
+		margin: 0;
+	}
+
+	@media (pointer: coarse) {
+		.card-check-hit::before {
+			content: '';
+			position: absolute;
+			inset: -12px;
+		}
 	}
 
 	.card-path {

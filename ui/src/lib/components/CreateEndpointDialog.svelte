@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { api, errorMessage } from '../api/client.ts';
+	import { api, ApiError, errorMessage } from '../api/client.ts';
 	import { presetLabel } from '../format.ts';
+	import { validateSlug } from '../validation.ts';
 	import type { Endpoint, VerificationPreset } from '../types.ts';
 	import Alert from './Alert.svelte';
 	import Button from './Button.svelte';
@@ -19,8 +20,10 @@
 	let { open = $bindable(), onclose, oncreated }: Props = $props();
 
 	let name = $state('');
+	let slug = $state('');
 	let preset = $state<VerificationPreset>('posthook');
 	let nameError = $state<string | null>(null);
+	let slugError = $state<string | null>(null);
 	let formError = $state<string | null>(null);
 	let busy = $state(false);
 	let created = $state<{ endpoint: Endpoint; secret: string | null } | null>(null);
@@ -28,8 +31,10 @@
 	$effect(() => {
 		if (open) {
 			name = '';
+			slug = '';
 			preset = 'posthook';
 			nameError = null;
+			slugError = null;
 			formError = null;
 			busy = false;
 			created = null;
@@ -41,11 +46,17 @@
 		nameError = null;
 	}
 
+	function onSlugInput(value: string) {
+		slug = value;
+		slugError = null;
+	}
+
 	async function create() {
 		if (busy) return;
 		nameError = !name.trim() ? 'Enter a name for the endpoint.' : null;
-		if (nameError) {
-			document.getElementById('new-ep-name')?.focus();
+		slugError = slug.trim() ? validateSlug(slug) : null;
+		if (nameError || slugError) {
+			document.getElementById(nameError ? 'new-ep-name' : 'new-ep-slug')?.focus();
 			return;
 		}
 		busy = true;
@@ -53,6 +64,7 @@
 		try {
 			const res = await api.endpoints.create({
 				name: name.trim(),
+				slug: slug.trim() || undefined,
 				verification_preset: preset
 			});
 			if (res.secret) {
@@ -62,7 +74,13 @@
 				oncreated(res.endpoint, null);
 			}
 		} catch (err) {
-			formError = errorMessage(err);
+			const message = errorMessage(err);
+			if (err instanceof ApiError && (err.code === 'invalid_slug' || err.code === 'slug_taken')) {
+				slugError = message;
+				document.getElementById('new-ep-slug')?.focus();
+			} else {
+				formError = message;
+			}
 		} finally {
 			busy = false;
 		}
@@ -124,6 +142,26 @@
 			value={name}
 			error={nameError}
 			oninput={(e) => onNameInput(e.currentTarget.value)}
+			onkeydown={(e) => {
+				if (e.key === 'Enter') {
+					e.preventDefault();
+					void create();
+				}
+			}}
+		/>
+		<Input
+			id="new-ep-slug"
+			label="Ingress slug"
+			placeholder="random UUID by default"
+			hint="Leave blank to generate a random ID. Or choose lowercase letters, numbers, hyphens, or underscores. Your webhook URL will be your base URL followed by this slug."
+			optional
+			mono
+			prefix="/"
+			autocomplete="off"
+			spellcheck={false}
+			value={slug}
+			error={slugError}
+			oninput={(e) => onSlugInput(e.currentTarget.value)}
 			onkeydown={(e) => {
 				if (e.key === 'Enter') {
 					e.preventDefault();

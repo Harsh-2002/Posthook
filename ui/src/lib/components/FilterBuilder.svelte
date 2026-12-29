@@ -125,7 +125,7 @@
 
 <div class="filter-builder stack">
 	<fieldset class="field">
-		<legend class="field-label">Which events?</legend>
+		<legend class="sr-only">Which events?</legend>
 		{#if filter.conditions.length > 1}
 			<div class="row match-row">
 				<label class="check-row">
@@ -151,9 +151,7 @@
 			</div>
 		{/if}
 
-		{#if filter.conditions.length === 0}
-			<p class="field-hint">With no conditions, every event matches.</p>
-		{:else}
+		{#if filter.conditions.length > 0}
 			<ol class="cond-list">
 				{#each filter.conditions as cond, i (i)}
 					<li class="cond-row">
@@ -238,7 +236,6 @@
 				{/each}
 			</ol>
 		{/if}
-
 		<div>
 			<button type="button" class="btn btn-secondary btn-sm" onclick={addCondition}>
 				<Icon name="plus" size={16} /> Add condition

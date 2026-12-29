@@ -117,6 +117,27 @@ describe('request wrapper', () => {
 		expect((init?.headers as Record<string, string>)['X-Posthook-CSRF']).toBeUndefined();
 	});
 
+	it('creates an endpoint with a custom slug and updates it later', async () => {
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(jsonResponse({ endpoint: { id: 'ep_1', slug: 'custom-hook' } }));
+		await api.endpoints.create(
+			{ name: 'Custom endpoint', slug: 'custom-hook', verification_preset: 'none' },
+			{ fetch: fetchMock }
+		);
+		expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/endpoints');
+		expect(fetchMock.mock.calls[0][1]?.body).toBe(
+			JSON.stringify({ name: 'Custom endpoint', slug: 'custom-hook', verification_preset: 'none' })
+		);
+		const updateMock = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(jsonResponse({ endpoint: { id: 'ep_1', slug: 'renamed-hook' } }));
+		await api.endpoints.update('ep_1', { slug: 'renamed-hook' }, { fetch: updateMock });
+		expect(updateMock.mock.calls[0][0]).toBe('/api/v1/endpoints/ep_1');
+		expect(updateMock.mock.calls[0][1]?.method).toBe('PATCH');
+		expect(updateMock.mock.calls[0][1]?.body).toBe(JSON.stringify({ slug: 'renamed-hook' }));
+	});
+
 	it('posts a password change', async () => {
 		const fetchMock = vi
 			.fn<typeof fetch>()

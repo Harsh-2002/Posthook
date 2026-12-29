@@ -1,5 +1,5 @@
 /* PostHook service worker (Tier 1 shell only). Generated at build time by scripts/build-sw.mjs.
-   Never caches /api/*, /in/*, auth routes, or HTML navigations. */
+   Never caches /api/*, auth routes, HTML navigations, or non-GET ingress requests. */
 const VERSION = '__POSTHOOK_VERSION__';
 const CACHE = 'posthook-shell-' + VERSION;
 const ASSETS = __POSTHOOK_ASSETS__;
@@ -35,7 +35,6 @@ self.addEventListener('message', (event) => {
 function isBypassed(url) {
 	return (
 		url.pathname.startsWith('/api/') ||
-		url.pathname.startsWith('/in/') ||
 		url.pathname.startsWith('/auth/') ||
 		url.pathname === '/login' ||
 		url.pathname === '/setup' ||
