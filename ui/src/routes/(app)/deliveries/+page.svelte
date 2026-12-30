@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, errorMessage } from '#lib/api/client.ts';
-	import { hostOf } from '#lib/format.ts';
+	import { failureText, hostOf } from '#lib/format.ts';
 	import {
 		stream,
 		streamStatusLabel,
@@ -288,8 +288,10 @@
 									used={d.automatic_attempts_used}
 									max={d.max_attempts}
 								/>
-								{#if d.status === 'dead' && (d.dead_reason || d.last_error)}
-									<div class="xs danger break reason-cell">{d.dead_reason ?? d.last_error}</div>
+								{#if d.status === 'dead' && (d.dead_reason || d.last_error || d.last_http_status !== null)}
+									<div class="xs danger break reason-cell">
+										{failureText(d.dead_reason, d.last_error, d.last_http_status, true)}
+									</div>
 								{/if}
 							</td>
 							<td>
@@ -351,8 +353,10 @@
 							· <TimeText ms={d.updated_at_ms} />
 						{/if}
 					</p>
-					{#if d.status === 'dead' && (d.dead_reason || d.last_error)}
-						<p class="xs danger break">{d.dead_reason ?? d.last_error}</p>
+					{#if d.status === 'dead' && (d.dead_reason || d.last_error || d.last_http_status !== null)}
+						<p class="xs danger break">
+							{failureText(d.dead_reason, d.last_error, d.last_http_status, true)}
+						</p>
 					{/if}
 					<div class="row">
 						<a class="btn btn-secondary btn-sm" href="/deliveries/{d.id}">

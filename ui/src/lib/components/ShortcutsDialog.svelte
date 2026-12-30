@@ -8,6 +8,7 @@
 	let { open = $bindable(), onclose }: Props = $props();
 
 	const global: [string, string][] = [
+		['Ctrl / ⌘ + K', 'Open the command palette'],
 		['Tab / Shift + Tab', 'Move focus forward or back'],
 		['Escape', 'Close a dialog, menu, or sheet']
 	];

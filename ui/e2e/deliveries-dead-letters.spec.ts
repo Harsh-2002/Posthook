@@ -260,7 +260,7 @@ test.describe('deliveries and dead letters', () => {
 		await expect(page.getByRole('heading', { name: 'Dead letters' })).toBeVisible();
 		const deadRow = page.locator('.table-wrap.hide-until-wide tbody tr').first();
 		await expect(deadRow).toContainText('Slow failing receiver');
-		await expect(deadRow).toContainText('stopped_by_operator');
+		await expect(deadRow).toContainText('Stopped by operator');
 		await deadRow.getByRole('checkbox').check();
 
 		const bulk = page.getByRole('region', { name: 'Bulk actions' });

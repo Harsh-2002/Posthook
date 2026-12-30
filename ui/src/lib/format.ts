@@ -175,6 +175,97 @@ export function signatureMeta(state: SignatureState): ChipMeta {
 	}
 }
 
+const DEAD_REASON_LABELS: Record<string, string> = {
+	retries_exhausted: 'Retries exhausted',
+	permanent_failure: 'Permanent failure',
+	stopped_by_operator: 'Stopped by operator',
+	route_deleted: 'Route deleted',
+	destination_deleted: 'Destination deleted'
+};
+
+const HTTP_STATUS_TEXT: Record<number, string> = {
+	200: 'OK',
+	201: 'Created',
+	202: 'Accepted',
+	204: 'No Content',
+	301: 'Moved Permanently',
+	302: 'Found',
+	304: 'Not Modified',
+	307: 'Temporary Redirect',
+	308: 'Permanent Redirect',
+	400: 'Bad Request',
+	401: 'Unauthorized',
+	403: 'Forbidden',
+	404: 'Not Found',
+	405: 'Method Not Allowed',
+	408: 'Request Timeout',
+	409: 'Conflict',
+	410: 'Gone',
+	413: 'Content Too Large',
+	415: 'Unsupported Media Type',
+	422: 'Unprocessable Content',
+	429: 'Too Many Requests',
+	500: 'Internal Server Error',
+	502: 'Bad Gateway',
+	503: 'Service Unavailable',
+	504: 'Gateway Timeout'
+};
+
+function humanizeKey(value: string): string {
+	const words = value.replace(/[_-]+/g, ' ').trim();
+	if (!words) return '';
+	return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Human-readable HTTP status label, e.g. "500 Internal Server Error". */
+export function httpStatusLabel(status: number | null | undefined): string | null {
+	if (typeof status !== 'number' || !Number.isFinite(status) || status < 100) return null;
+	const text = HTTP_STATUS_TEXT[status];
+	return text ? `${status} ${text}` : `HTTP ${status}`;
+}
+
+/**
+ * Human-readable reason for a dead delivery. Keeps API codes (`retries_exhausted`,
+ * `stopped_by_operator`, ...) out of the interface while preserving the underlying detail.
+ */
+export function failureText(
+	reason: string | null | undefined,
+	lastError?: string | null,
+	lastHttpStatus?: number | string | null,
+	compact = false
+): string {
+	const code =
+		typeof lastHttpStatus === 'number'
+			? lastHttpStatus
+			: lastHttpStatus !== null && lastHttpStatus !== undefined && lastHttpStatus !== ''
+				? Number(lastHttpStatus)
+				: null;
+	const validCode = code !== null && Number.isFinite(code) && code >= 100 ? code : null;
+	const httpLabel = validCode !== null ? httpStatusLabel(validCode) : null;
+	const errorLabel = (() => {
+		if (!lastError) return null;
+		const trimmed = lastError.trim();
+		if (!trimmed) return null;
+		const http = /^HTTP\s+(\d{3})$/i.exec(trimmed);
+		if (http) return httpStatusLabel(Number(http[1])) ?? `HTTP ${http[1]}`;
+		if (trimmed === 'lease_expired') return 'Attempt lease expired';
+		if (trimmed === 'delivery_failed') return null;
+		return humanizeKey(trimmed);
+	})();
+
+	if (!reason) {
+		if (compact && validCode !== null) return `HTTP ${validCode}`;
+		return httpLabel ?? errorLabel ?? 'Failed permanently';
+	}
+
+	const label = DEAD_REASON_LABELS[reason] ?? (humanizeKey(reason) || 'Failed permanently');
+	if (reason === 'retries_exhausted' || reason === 'permanent_failure') {
+		const detail = compact && validCode !== null ? `HTTP ${validCode}` : (httpLabel ?? errorLabel);
+		if (detail && detail.toLowerCase() !== label.toLowerCase()) return `${label} · ${detail}`;
+	}
+	return label;
+}
+
 export function presetLabel(preset: string): string {
 	switch (preset) {
 		case 'posthook':

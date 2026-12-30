@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { api, errorMessage } from '#lib/api/client.ts';
-	import { formatClock, formatNumber, formatRelative, hostOf, pluralize } from '#lib/format.ts';
+	import { failureText, formatClock, formatNumber, formatRelative } from '#lib/format.ts';
 	import { prefs } from '#lib/stores/prefs.svelte.ts';
 	import { stream, streamStatusLabel, watchStream } from '#lib/stores/stream.svelte.ts';
 	import { toasts } from '#lib/stores/toasts.svelte.ts';
-	import type { Endpoint, Overview } from '#lib/types.ts';
+	import type { DeliverySummary, Endpoint, Overview } from '#lib/types.ts';
 	import Alert from '#lib/components/Alert.svelte';
 	import Button from '#lib/components/Button.svelte';
 	import CopyButton from '#lib/components/CopyButton.svelte';
@@ -18,7 +18,6 @@
 	import ReceivedChart from '#lib/components/ReceivedChart.svelte';
 	import SecretDialog from '#lib/components/SecretDialog.svelte';
 	import Skeleton from '#lib/components/Skeleton.svelte';
-	import StatusChip from '#lib/components/StatusChip.svelte';
 	import TimeText from '#lib/components/TimeText.svelte';
 	import { setTitle } from '#lib/title.ts';
 	import UrlText from '#lib/components/UrlText.svelte';
@@ -27,6 +26,7 @@
 
 	let phase = $state<'loading' | 'error' | 'onboarding' | 'dashboard'>('loading');
 	let bootError = $state<string | null>(null);
+	let endpoints = $state.raw<Endpoint[]>([]);
 	let overview = $state.raw<Overview | null>(null);
 	let overviewError = $state<string | null>(null);
 	let flashIds = $state<Record<string, boolean>>({});
@@ -57,6 +57,7 @@
 		try {
 			const eps = await api.endpoints.list();
 			if (!mounted) return;
+			endpoints = eps.data;
 			if (eps.data.length === 0) {
 				phase = 'onboarding';
 				return;
@@ -97,15 +98,19 @@
 		if (phase !== 'dashboard') return;
 		let active = true;
 		async function refresh() {
-			try {
-				const data = await api.overview.get();
-				if (!active) return;
-				flashNew(overview, data);
-				overview = data;
+			const [dataRes, epsRes] = await Promise.allSettled([
+				api.overview.get(),
+				api.endpoints.list()
+			]);
+			if (!active) return;
+			if (dataRes.status === 'fulfilled') {
+				flashNew(overview, dataRes.value);
+				overview = dataRes.value;
 				overviewError = null;
-			} catch (err) {
-				if (active) overviewError = errorMessage(err);
+			} else {
+				overviewError = errorMessage(dataRes.reason);
 			}
+			if (epsRes.status === 'fulfilled') endpoints = epsRes.value.data;
 		}
 		const stop = watchStream(
 			['event.received', 'delivery.updated', 'config.updated'],
@@ -158,26 +163,104 @@
 		return parts.join(' · ');
 	});
 	let needsAttention = $derived(overview?.needs_attention ?? []);
-	let attentionTotal = $derived(
-		Math.max(needsAttention.length, (signals?.dead_total ?? 0) + (signals?.retrying ?? 0))
-	);
-	let attentionHref = $derived(
-		(signals?.retrying ?? 0) > 0
-			? '/deliveries?status=retrying'
-			: (signals?.dead_total ?? 0) > 0
-				? '/dead-letters'
-				: '/deliveries'
-	);
-	let attentionLinkLabel = $derived(
-		(signals?.retrying ?? 0) > 0 ? 'Open retrying deliveries' : 'Open dead letters'
-	);
+	let attentionDeliveryCount = $derived((signals?.dead_total ?? 0) + (signals?.retrying ?? 0));
+
+	interface AttentionItem {
+		key: string;
+		tone: 'danger' | 'warning';
+		icon: string;
+		title: string;
+		detail: string;
+		href: string;
+		linkLabel: string;
+	}
+
+	let attentionItems = $derived.by<AttentionItem[]>(() => {
+		const items: AttentionItem[] = [];
+		if (!signals) return items;
+
+		if (signals.dead_total > 0) {
+			items.push({
+				key: 'dead',
+				tone: 'danger',
+				icon: 'dead-letters',
+				title: `${formatNumber(signals.dead_total)} dead ${signals.dead_total === 1 ? 'letter' : 'letters'}`,
+				detail: 'Failed permanently or ran out of retries. Inspect or retry them in Dead letters.',
+				href: '/dead-letters',
+				linkLabel: 'Open dead letters'
+			});
+		}
+		if (signals.retrying > 0) {
+			items.push({
+				key: 'retrying',
+				tone: 'warning',
+				icon: 'refresh',
+				title: `${formatNumber(signals.retrying)} ${signals.retrying === 1 ? 'delivery' : 'deliveries'} retrying`,
+				detail: 'Automatic attempts are scheduled. Inspect the attempts in Deliveries.',
+				href: '/deliveries?status=retrying',
+				linkLabel: 'Open retrying deliveries'
+			});
+		}
+		if (queueNow > 0 && oldestQueued && signals.oldest_queued_age_ms > 60_000) {
+			items.push({
+				key: 'queue',
+				tone: 'warning',
+				icon: 'clock',
+				title: `Oldest queued delivery waiting ${oldestQueued}`,
+				detail:
+					'Deliveries have been waiting over a minute. Check Deliveries and destination health.',
+				href: '/deliveries?status=queued',
+				linkLabel: 'Open queued deliveries'
+			});
+		}
+
+		const grouped = new Map<string, DeliverySummary[]>();
+		for (const delivery of needsAttention) {
+			if (delivery.status !== 'dead' && delivery.status !== 'retrying') continue;
+			const rows = grouped.get(delivery.destination_id) ?? [];
+			rows.push(delivery);
+			grouped.set(delivery.destination_id, rows);
+		}
+		for (const [destinationId, rows] of grouped) {
+			if (rows.length < 3) continue;
+			const latest = rows[0];
+			const count = rows.length >= 10 ? '10+' : String(rows.length);
+			items.push({
+				key: `destination-${destinationId}`,
+				tone: rows.some((row) => row.status === 'dead') ? 'danger' : 'warning',
+				icon: 'destinations',
+				title: `${latest.destination_name}: ${count} recent failed ${rows.length === 1 ? 'delivery' : 'deliveries'}`,
+				detail: `Last failure: ${failureText(latest.dead_reason, latest.last_error, latest.last_http_status, true)}`,
+				href: `/deliveries?destination=${encodeURIComponent(destinationId)}`,
+				linkLabel: `Open recent deliveries to ${latest.destination_name}`
+			});
+		}
+
+		for (const endpoint of endpoints.filter((item) => item.paused).slice(0, 3)) {
+			items.push({
+				key: `paused-${endpoint.id}`,
+				tone: 'warning',
+				icon: 'pause',
+				title: `${endpoint.name} is paused`,
+				detail: 'Requests to its ingress URL get 503 and are not stored.',
+				href: `/endpoints/${endpoint.id}`,
+				linkLabel: `Open paused endpoint ${endpoint.name}`
+			});
+		}
+		return items;
+	});
 </script>
 
-{#if phase === 'loading'}
-	<div class="page">
-		<div class="stack-lg" aria-busy="true">
-			<p class="sr-only" role="status">Loading overview…</p>
-			<Skeleton width="160px" height="30px" />
+{#snippet overviewLoadingBody(showTitle: boolean)}
+	<div class="stack-lg" aria-busy="true">
+		<p class="sr-only" role="status">Loading overview…</p>
+		{#if showTitle}
+			<div class="stack-sm">
+				<Skeleton width="180px" height="30px" />
+				<Skeleton width="320px" height="16px" />
+			</div>
+		{/if}
+		<div class="panel">
 			<div class="signal-strip">
 				{#each Array.from({ length: 4 }) as _, i (i)}
 					<div class="signal-cell">
@@ -187,14 +270,41 @@
 					</div>
 				{/each}
 			</div>
-			<div class="dash-grid">
-				<Skeleton width="100%" height="360px" radius="8px" />
-				<div class="stack">
-					<Skeleton width="100%" height="220px" radius="8px" />
-					<Skeleton width="100%" height="220px" radius="8px" />
+		</div>
+		<div class="dash-grid">
+			<div class="panel">
+				<div class="panel-body stack">
+					<Skeleton width="30%" height="18px" />
+					{#each Array.from({ length: 5 }) as _, i (i)}
+						<div class="skeleton-row">
+							<Skeleton width="54px" height="20px" />
+							<Skeleton width="48px" height="22px" />
+							<Skeleton width="60%" height="16px" />
+						</div>
+					{/each}
+				</div>
+			</div>
+			<div class="stack">
+				<div class="panel">
+					<div class="panel-body stack">
+						<Skeleton width="42%" height="18px" />
+						<Skeleton width="100%" height="150px" />
+					</div>
+				</div>
+				<div class="panel">
+					<div class="panel-body stack">
+						<Skeleton width="46%" height="18px" />
+						<Skeleton width="100%" height="150px" />
+					</div>
 				</div>
 			</div>
 		</div>
+	</div>
+{/snippet}
+
+{#if phase === 'loading'}
+	<div class="page">
+		{@render overviewLoadingBody(true)}
 	</div>
 {:else if phase === 'error'}
 	<div class="page">
@@ -273,12 +383,18 @@
 					</div>
 				</dl>
 				<div class="signal-foot">
-					{#if needsAttention.length === 0}
+					{#if attentionItems.length === 0}
 						<span class="small muted">No dead letters or failing destinations.</span>
 					{:else}
 						<span class="small row">
 							<Icon name="alert" size={15} />
-							{pluralize(needsAttention.length, 'delivery', 'deliveries')} need attention
+							{#if attentionDeliveryCount > 0}
+								{formatNumber(attentionDeliveryCount)}
+								{attentionDeliveryCount === 1 ? 'delivery needs' : 'deliveries need'} attention
+							{:else}
+								{attentionItems.length}
+								{attentionItems.length === 1 ? 'item needs' : 'items need'} attention
+							{/if}
 						</span>
 					{/if}
 					<details class="how">
@@ -293,44 +409,31 @@
 				</div>
 			</section>
 
-			{#if needsAttention.length > 0}
+			{#if attentionItems.length > 0}
 				<section class="panel" aria-labelledby="attention-title">
 					<div class="panel-head">
 						<h2 id="attention-title">Needs attention</h2>
-						<a class="small" href={attentionHref}>{attentionLinkLabel}</a>
 					</div>
 					<ul class="attention-list">
-						{#each needsAttention.slice(0, 3) as d (d.id)}
+						{#each attentionItems.slice(0, 4) as item (item.key)}
 							<li class="attention-row">
-								<StatusChip
-									status={d.status}
-									used={d.automatic_attempts_used}
-									max={d.max_attempts}
-								/>
+								<span class="attention-icon tone-{item.tone}" aria-hidden="true">
+									<Icon name={item.icon} size={16} />
+								</span>
 								<div class="attention-main stack-tight">
-									<a class="row-link small break" href="/deliveries/{d.id}">
-										<span class="mono">{d.event.method}</span>
-										{d.event.path || '/'} → {d.destination_name}
-									</a>
-									<span class="xs muted break">
-										{d.dead_reason ?? d.last_error ?? hostOf(d.destination_url)}
-										{#if d.next_attempt_at_ms && d.status === 'retrying'}
-											· Next retry <TimeText ms={d.next_attempt_at_ms} />
-										{/if}
-									</span>
+									<span class="strong small break">{item.title}</span>
+									<span class="xs muted break">{item.detail}</span>
 								</div>
-								<a class="btn btn-secondary btn-sm attention-action" href="/deliveries/{d.id}">
-									Inspect
+								<a
+									class="btn btn-secondary btn-sm attention-action"
+									href={item.href}
+									aria-label={item.linkLabel}
+								>
+									Open
 								</a>
 							</li>
 						{/each}
 					</ul>
-					{#if attentionTotal > 3}
-						<div class="panel-foot spread">
-							<span class="small muted">Showing 3 of {attentionTotal}</span>
-							<a class="small" href={attentionHref}>View all {attentionTotal}</a>
-						</div>
-					{/if}
 				</section>
 			{/if}
 
@@ -438,12 +541,7 @@
 				</div>
 			</div>
 		{:else}
-			<div class="panel" aria-busy="true">
-				<div class="panel-body stack">
-					<Skeleton width="40%" height="18px" />
-					<Skeleton width="100%" height="160px" />
-				</div>
-			</div>
+			{@render overviewLoadingBody(false)}
 		{/if}
 	</div>
 
@@ -552,6 +650,12 @@
 		color: var(--color-ink-soft);
 	}
 
+	@media (pointer: coarse) {
+		.how summary {
+			padding-block: var(--space-3);
+		}
+	}
+
 	.how p {
 		margin-top: var(--space-2);
 		max-width: var(--layout-measure);
@@ -575,6 +679,26 @@
 
 	.attention-row:last-child {
 		border-bottom: 0;
+	}
+
+	.attention-icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: var(--radius-control);
+		flex: 0 0 auto;
+	}
+
+	.attention-icon.tone-danger {
+		background: var(--color-danger-soft);
+		color: var(--color-danger);
+	}
+
+	.attention-icon.tone-warning {
+		background: var(--color-warning-soft);
+		color: var(--color-warning);
 	}
 
 	.attention-main {

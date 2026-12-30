@@ -93,6 +93,17 @@ test.describe('axe accessibility — public desktop', () => {
 				})
 				.toBeGreaterThan(100);
 			await scan(page, `desktop ${theme} New endpoint dialog`, failures);
+			await page.keyboard.press('Escape');
+			await expect(dialog).toBeHidden();
+
+			await visit(page, '/', theme);
+			await page.keyboard.press('ControlOrMeta+k');
+			const palette = page.getByRole('dialog', { name: 'Jump to' });
+			await expect(palette).toBeVisible();
+			await expect(palette.getByRole('combobox')).toBeFocused();
+			await scan(page, `desktop ${theme} command palette`, failures);
+			await page.keyboard.press('Escape');
+			await expect(palette).toBeHidden();
 		}
 		expect(failures, JSON.stringify(failures, null, 2)).toEqual([]);
 	});
@@ -129,6 +140,22 @@ test.describe('axe accessibility — public mobile', () => {
 			await page.keyboard.press('Escape');
 			await expect(more).toBeHidden();
 
+			await page.getByRole('button', { name: /Search and commands/ }).click();
+			const palette = page.getByRole('dialog', { name: 'Jump to' });
+			await expect(palette).toBeVisible();
+			await expect(palette.getByRole('combobox')).toBeFocused();
+			await scan(page, `mobile ${theme} command palette`, failures);
+			await page.keyboard.press('Escape');
+			await expect(palette).toBeHidden();
+
+			await visit(page, `/endpoints/${seed.endpointId}`, theme);
+			await page.getByRole('button', { name: /^Filters/ }).click();
+			const filterSheet = page.getByRole('dialog', { name: 'Filter events' });
+			await expect(filterSheet).toBeVisible();
+			await scan(page, `mobile ${theme} event filter sheet`, failures);
+			await page.keyboard.press('Escape');
+			await expect(filterSheet).toBeHidden();
+
 			const routes = [
 				'/',
 				`/endpoints/${seed.endpointId}`,
@@ -140,6 +167,35 @@ test.describe('axe accessibility — public mobile', () => {
 				await visit(page, route, theme);
 				await scan(page, `mobile ${theme} ${route}`, failures);
 			}
+		}
+		expect(failures, JSON.stringify(failures, null, 2)).toEqual([]);
+	});
+});
+
+test.describe('axe accessibility — tablet rail 768', () => {
+	test.use({ viewport: { width: 768, height: 1024 } });
+
+	test('tablet rail routes and command palette have no WCAG A/AA violations', async ({
+		page,
+		app,
+		receiver
+	}) => {
+		test.setTimeout(120_000);
+		const seed = await seedRichData(app.baseURL, receiver, 'axe-tablet');
+		const failures: ScanFailure[] = [];
+		for (const theme of ['light', 'dark'] as const) {
+			await setTheme(page, app.baseURL, theme);
+			for (const route of ['/', `/endpoints/${seed.endpointId}`, '/deliveries', '/settings']) {
+				await visit(page, route, theme);
+				await scan(page, `tablet ${theme} ${route}`, failures);
+			}
+			await visit(page, '/', theme);
+			await page.getByRole('button', { name: /Search and commands/ }).click();
+			const palette = page.getByRole('dialog', { name: 'Jump to' });
+			await expect(palette).toBeVisible();
+			await scan(page, `tablet ${theme} command palette`, failures);
+			await page.keyboard.press('Escape');
+			await expect(palette).toBeHidden();
 		}
 		expect(failures, JSON.stringify(failures, null, 2)).toEqual([]);
 	});

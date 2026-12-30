@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { api, errorMessage } from '#lib/api/client.ts';
-	import { hostOf, pluralize } from '#lib/format.ts';
+	import { failureText, hostOf, pluralize } from '#lib/format.ts';
 	import { watchStream, type StreamEvent } from '#lib/stores/stream.svelte.ts';
 	import { prefs } from '#lib/stores/prefs.svelte.ts';
 	import type { DeliverySummary, Destination, Endpoint } from '#lib/types.ts';
@@ -436,9 +436,7 @@
 								<div class="xs muted">Attempts {d.attempts_total} of {d.max_attempts}</div>
 							</td>
 							<td class="small break reason-cell">
-								{d.dead_reason ??
-									d.last_error ??
-									(d.last_http_status ? `HTTP ${d.last_http_status}` : 'Failed permanently')}
+								{failureText(d.dead_reason, d.last_error, d.last_http_status, true)}
 							</td>
 							<td class="small"><TimeText ms={d.updated_at_ms} /></td>
 							<td class="cell-actions">
@@ -485,7 +483,9 @@
 								<a class="row-link small" href="/deliveries/{d.id}">{d.destination_name}</a>
 								<span class="muted mono xs break">{hostOf(d.destination_url)}</span>
 							</div>
-							<p class="xs break">{d.dead_reason ?? d.last_error ?? 'Failed permanently'}</p>
+							<p class="xs break">
+								{failureText(d.dead_reason, d.last_error, d.last_http_status, true)}
+							</p>
 							<p class="xs muted">
 								Dead <TimeText ms={d.updated_at_ms} /> · {d.event.endpoint_slug} · attempts {d.attempts_total}
 								of {d.max_attempts}

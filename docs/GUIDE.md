@@ -470,9 +470,10 @@ and offline `ph doctor`. CI (`.github/workflows/ci.yml`) runs:
 - `integration`: stub binary build + backend API E2E, full CLI E2E, 169-check security E2E,
   75-check backup/restore test, install/systemd unit test.
 - `ui-and-smoke`: Node 26 console `check`/`lint`/`test:unit`/`build`, Playwright browsers,
-  embedded binary build + smoke script, then 26 Playwright specs across Chromium/Firefox/WebKit
-  (76 passed, 2 intentional Firefox/WebKit skips for the Chromium-only service-worker offline
-  fallback test) including 39 axe WCAG 2.2 A/AA scans per engine with 0 violations.
+  embedded binary build + smoke script, then 30 Playwright tests across Chromium/Firefox/WebKit
+  (88 passed, 2 intentional Firefox/WebKit skips for the Chromium-only service-worker offline
+  fallback test) including browser axe WCAG 2.2 A/AA scans over desktop, tablet rail, mobile,
+  dialogs, the command palette, the mobile event filter sheet, and auth pages with 0 violations.
 
 Deployment notes: run the single binary under a supervisor on a private address, put Caddy (TLS)
 in front, set `POSTHOOK_BASE_URL=https://hooks.example.com`, mount the database + master key on

@@ -6,7 +6,9 @@ import {
 	formatDuration,
 	formatNumber,
 	formatRelative,
+	failureText,
 	hostOf,
+	httpStatusLabel,
 	pluralize,
 	presetLabel,
 	safeHttpUrl,
@@ -98,5 +100,27 @@ describe('status and url helpers', () => {
 		expect(hostOf('not a url')).toBe('not a url');
 		expect(presetLabel('posthook')).toBe('PostHook (HMAC-SHA256)');
 		expect(presetLabel('none')).toBe('None');
+	});
+
+	it('turns delivery failure codes into plain copy', () => {
+		expect(httpStatusLabel(500)).toBe('500 Internal Server Error');
+		expect(httpStatusLabel(429)).toBe('429 Too Many Requests');
+		expect(httpStatusLabel(599)).toBe('HTTP 599');
+		expect(httpStatusLabel(null)).toBeNull();
+		expect(failureText('retries_exhausted', 'HTTP 500', 500)).toBe(
+			'Retries exhausted · 500 Internal Server Error'
+		);
+		expect(failureText('permanent_failure', null, 404)).toBe('Permanent failure · 404 Not Found');
+		expect(failureText('stopped_by_operator', 'HTTP 503', 503)).toBe('Stopped by operator');
+		expect(failureText('route_deleted')).toBe('Route deleted');
+		expect(failureText('destination_deleted')).toBe('Destination deleted');
+		expect(failureText(null, 'HTTP 502', 502)).toBe('502 Bad Gateway');
+		expect(failureText(null, 'lease_expired')).toBe('Attempt lease expired');
+		expect(failureText('custom_reason')).toBe('Custom reason');
+		expect(failureText('retries_exhausted', 'HTTP 500', 500, true)).toBe(
+			'Retries exhausted · HTTP 500'
+		);
+		expect(failureText(null, 'HTTP 502', 502, true)).toBe('HTTP 502');
+		expect(failureText(null, null, null)).toBe('Failed permanently');
 	});
 });

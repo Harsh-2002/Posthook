@@ -22,6 +22,7 @@
 	import BulkReplayDialog from './BulkReplayDialog.svelte';
 	import Button from './Button.svelte';
 	import CopyButton from './CopyButton.svelte';
+	import Dialog from './Dialog.svelte';
 	import EmptyState from './EmptyState.svelte';
 	import EventInspector from './EventInspector.svelte';
 	import Icon from './Icon.svelte';
@@ -62,6 +63,10 @@
 	let testBusy = $state(false);
 	let testError = $state<string | null>(null);
 	let isWide = $state(false);
+	let isCompact = $state(
+		typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
+	);
+	let filtersOpen = $state(false);
 	let rowLinks: Record<string, HTMLAnchorElement | undefined> = {};
 	let lastActiveId: string | null = null;
 	let firstFilterRun = true;
@@ -75,6 +80,9 @@
 	let filtersActive = $derived(
 		Boolean(qDebounced || eventTypeDebounced || method || sig || timeRange)
 	);
+	let activeFilterCount = $derived(
+		[eventTypeInput.trim(), method, sig, timeRange].filter(Boolean).length
+	);
 	let allSelected = $derived(events.length > 0 && events.every((e) => selected[e.id]));
 	let someSelected = $derived(selectedIds.length > 0 && !allSelected);
 
@@ -83,7 +91,17 @@
 		const update = () => (isWide = mq.matches);
 		update();
 		mq.addEventListener('change', update);
-		return () => mq.removeEventListener('change', update);
+		const compactMq = window.matchMedia('(max-width: 767px)');
+		const updateCompact = () => {
+			isCompact = compactMq.matches;
+			if (!isCompact) filtersOpen = false;
+		};
+		updateCompact();
+		compactMq.addEventListener('change', updateCompact);
+		return () => {
+			mq.removeEventListener('change', update);
+			compactMq.removeEventListener('change', updateCompact);
+		};
 	});
 
 	$effect(() => {
@@ -506,6 +524,71 @@
 	});
 </script>
 
+{#snippet filterFields()}
+	<div class="field field-compact">
+		<label class="field-label" for="events-type">Event type</label>
+		<input
+			id="events-type"
+			class="input"
+			type="text"
+			placeholder="e.g. invoice.paid"
+			autocomplete="off"
+			spellcheck="false"
+			bind:value={eventTypeInput}
+		/>
+	</div>
+	<div class="field field-select">
+		<label class="field-label" for="events-method">Method</label>
+		<select id="events-method" class="select" bind:value={method}>
+			<option value="">Any method</option>
+			<option value="GET">GET</option>
+			<option value="POST">POST</option>
+			<option value="PUT">PUT</option>
+			<option value="PATCH">PATCH</option>
+			<option value="DELETE">DELETE</option>
+		</select>
+	</div>
+	<div class="field field-select">
+		<label class="field-label" for="events-sig">Signature</label>
+		<select id="events-sig" class="select" bind:value={sig}>
+			<option value="">Any signature</option>
+			<option value="verified">Verified</option>
+			<option value="invalid">Invalid signature</option>
+			<option value="unverified">Unverified</option>
+		</select>
+	</div>
+	<div class="field field-select">
+		<label class="field-label" for="events-range">Time range</label>
+		<select id="events-range" class="select" bind:value={timeRange}>
+			{#each EVENT_TIME_RANGES as option (option.value)}
+				<option value={option.value}>{option.label}</option>
+			{/each}
+		</select>
+	</div>
+	{#if timeRange === 'custom'}
+		<div class="field field-time">
+			<label class="field-label" for="events-from">From</label>
+			<input
+				id="events-from"
+				class="input"
+				type="datetime-local"
+				aria-label="From time"
+				bind:value={fromLocal}
+			/>
+		</div>
+		<div class="field field-time">
+			<label class="field-label" for="events-to">To</label>
+			<input
+				id="events-to"
+				class="input"
+				type="datetime-local"
+				aria-label="To time"
+				bind:value={toLocal}
+			/>
+		</div>
+	{/if}
+{/snippet}
+
 <div class="events-panel" role="region" aria-label="Events" bind:this={rootEl}>
 	{#if testError}
 		<Alert tone="danger">{testError}</Alert>
@@ -536,72 +619,28 @@
 				/>
 			</div>
 		</div>
-		<div class="field field-compact">
-			<label class="field-label" for="events-type">Event type</label>
-			<input
-				id="events-type"
-				class="input"
-				type="text"
-				placeholder="e.g. invoice.paid"
-				autocomplete="off"
-				spellcheck="false"
-				bind:value={eventTypeInput}
-			/>
-		</div>
-		<div class="field field-select">
-			<label class="field-label" for="events-method">Method</label>
-			<select id="events-method" class="select" bind:value={method}>
-				<option value="">Any method</option>
-				<option value="GET">GET</option>
-				<option value="POST">POST</option>
-				<option value="PUT">PUT</option>
-				<option value="PATCH">PATCH</option>
-				<option value="DELETE">DELETE</option>
-			</select>
-		</div>
-		<div class="field field-select">
-			<label class="field-label" for="events-sig">Signature</label>
-			<select id="events-sig" class="select" bind:value={sig}>
-				<option value="">Any signature</option>
-				<option value="verified">Verified</option>
-				<option value="invalid">Invalid signature</option>
-				<option value="unverified">Unverified</option>
-			</select>
-		</div>
-		<div class="field field-select">
-			<label class="field-label" for="events-range">Time range</label>
-			<select id="events-range" class="select" bind:value={timeRange}>
-				{#each EVENT_TIME_RANGES as option (option.value)}
-					<option value={option.value}>{option.label}</option>
-				{/each}
-			</select>
-		</div>
-		{#if timeRange === 'custom'}
-			<div class="field field-time">
-				<label class="field-label" for="events-from">From</label>
-				<input
-					id="events-from"
-					class="input"
-					type="datetime-local"
-					aria-label="From time"
-					bind:value={fromLocal}
-				/>
+		{#if !isCompact}
+			{@render filterFields()}
+			{#if filtersActive}
+				<button type="button" class="btn btn-ghost clear-btn" onclick={clearFilters}>
+					Clear filters
+				</button>
+			{/if}
+		{:else}
+			<div class="filter-mobile-actions">
+				<Button
+					variant="secondary"
+					ariaHaspopup="dialog"
+					ariaExpanded={filtersOpen}
+					onclick={() => (filtersOpen = true)}
+				>
+					<Icon name="filter" size={15} /> Filters{#if activeFilterCount > 0}
+						<span class="filter-count">{activeFilterCount}</span>{/if}
+				</Button>
+				{#if filtersActive}
+					<Button variant="ghost" onclick={clearFilters}>Clear filters</Button>
+				{/if}
 			</div>
-			<div class="field field-time">
-				<label class="field-label" for="events-to">To</label>
-				<input
-					id="events-to"
-					class="input"
-					type="datetime-local"
-					aria-label="To time"
-					bind:value={toLocal}
-				/>
-			</div>
-		{/if}
-		{#if filtersActive}
-			<button type="button" class="btn btn-ghost clear-btn" onclick={clearFilters}>
-				Clear filters
-			</button>
 		{/if}
 	</div>
 
@@ -859,6 +898,24 @@
 		onclose={() => (bulkOpen = false)}
 		onreplayed={onReplayed}
 	/>
+
+	{#if isCompact}
+		<Dialog
+			bind:open={filtersOpen}
+			title="Filter events"
+			description="Filters apply as you change them."
+			size="sm"
+			onclose={() => (filtersOpen = false)}
+		>
+			{@render filterFields()}
+			{#snippet footer()}
+				{#if filtersActive}
+					<Button variant="ghost" onclick={clearFilters}>Clear filters</Button>
+				{/if}
+				<Button variant="primary" onclick={() => (filtersOpen = false)}>Done</Button>
+			{/snippet}
+		</Dialog>
+	{/if}
 </div>
 
 <style>
@@ -884,6 +941,33 @@
 
 	.search-wrap input {
 		padding-left: calc(var(--space-3) + 16px + var(--space-2));
+	}
+
+	.filter-mobile-actions {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		flex: 1 1 100%;
+		min-width: 0;
+	}
+
+	.filter-mobile-actions :global(.btn:first-child) {
+		flex: 1 1 auto;
+	}
+
+	.filter-count {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 20px;
+		height: 20px;
+		padding: 0 5px;
+		border-radius: var(--radius-pill);
+		background: var(--color-accent-soft);
+		color: var(--color-accent-soft-ink);
+		font-family: var(--font-mono);
+		font-size: var(--text-mono-xs);
+		font-weight: var(--weight-medium);
 	}
 
 	.toolbar {

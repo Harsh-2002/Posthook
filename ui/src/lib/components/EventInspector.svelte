@@ -2,7 +2,15 @@
 	import { api, ApiError, errorMessage } from '../api/client.ts';
 	import { buildCurl } from '../curl.ts';
 	import { copyText, downloadJson } from '../download.ts';
-	import { formatBytes, formatNumber, hostOf, pluralize, signatureDescription } from '../format.ts';
+	import {
+		failureText,
+		formatBytes,
+		formatNumber,
+		hostOf,
+		httpStatusLabel,
+		pluralize,
+		signatureDescription
+	} from '../format.ts';
 	import { parseQueryString } from '../json.ts';
 	import { watchStream, type StreamEvent } from '../stores/stream.svelte.ts';
 	import type { Endpoint, EventDetailResponse, ReplayResult } from '../types.ts';
@@ -456,13 +464,17 @@
 									</div>
 									<p class="small muted break">
 										{hostOf(d.destination_url)} · Attempts {d.attempts_total} of {d.max_attempts}
-										{#if d.last_http_status !== null}· Last status {d.last_http_status}{/if}
+										{#if d.last_http_status !== null}· Last status {httpStatusLabel(
+												d.last_http_status
+											)}{/if}
 										{#if d.next_attempt_at_ms && d.status === 'retrying'}
 											· Next <TimeText ms={d.next_attempt_at_ms} />
 										{/if}
 									</p>
-									{#if d.dead_reason || d.last_error}
-										<p class="small danger break">{d.dead_reason ?? d.last_error}</p>
+									{#if d.dead_reason || d.last_error || d.last_http_status !== null}
+										<p class="small danger break">
+											{failureText(d.dead_reason, d.last_error, d.last_http_status)}
+										</p>
 									{/if}
 								</div>
 								<a class="btn btn-secondary btn-sm" href="/deliveries/{d.id}">

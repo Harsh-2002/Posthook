@@ -82,4 +82,10 @@
 		letter-spacing: -0.02em;
 		color: var(--color-ink);
 	}
+
+	@media (pointer: coarse) {
+		.brand {
+			min-height: var(--target-coarse);
+		}
+	}
 </style>

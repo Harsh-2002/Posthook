@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, errorMessage } from '#lib/api/client.ts';
 	import { downloadJson } from '#lib/download.ts';
-	import { formatBytes, formatDuration, hostOf, pluralize } from '#lib/format.ts';
+	import { failureText, formatBytes, formatDuration, hostOf, pluralize } from '#lib/format.ts';
 	import { parseHeadersJson } from '#lib/json.ts';
 	import { watchStream, type StreamEvent } from '#lib/stores/stream.svelte.ts';
 	import type { Attempt, DeliveryDetailResponse } from '#lib/types.ts';
@@ -408,9 +408,9 @@
 						Retrying — automatic attempt {delivery.automatic_attempts_used} of {delivery.max_attempts}
 						failed
 					{:else if delivery.status === 'dead'}
-						{delivery.dead_reason ?? delivery.last_error ?? 'Failed permanently'}
+						{failureText(delivery.dead_reason, delivery.last_error, delivery.last_http_status)}
 					{:else if delivery.status === 'delivered'}
-						Last attempt returned {delivery.last_http_status ?? 200}
+						Last attempt returned {statusLine(delivery.last_http_status ?? 200)}
 					{:else if delivery.status === 'attempting'}
 						Attempt in progress
 					{:else}

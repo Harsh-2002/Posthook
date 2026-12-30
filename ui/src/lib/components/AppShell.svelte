@@ -9,6 +9,7 @@
 	import { toasts } from '../stores/toasts.svelte.ts';
 	import Brand from './Brand.svelte';
 	import Button from './Button.svelte';
+	import CommandPalette from './CommandPalette.svelte';
 	import Dialog from './Dialog.svelte';
 	import Icon from './Icon.svelte';
 	import ShortcutsDialog from './ShortcutsDialog.svelte';
@@ -40,6 +41,8 @@
 	let pathname = $derived(page.url.pathname);
 	let moreOpen = $state(false);
 	let shortcutsOpen = $state(false);
+	let paletteOpen = $state(false);
+	let modKey = $state('Ctrl');
 	let accountOpen = $state(false);
 	let accountWrap: HTMLDivElement | undefined;
 	let online = $state(true);
@@ -130,6 +133,7 @@
 
 	onMount(() => {
 		online = navigator.onLine !== false;
+		if (/Mac|iPhone|iPad/.test(navigator.platform)) modKey = '⌘';
 		const onOnline = () => {
 			online = true;
 			liveMessage = 'Back online. Updates resumed.';
@@ -137,11 +141,24 @@
 		const onOffline = () => {
 			online = false;
 		};
+		const onKeydown = (event: KeyboardEvent) => {
+			if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+			if (event.key.toLowerCase() !== 'k') return;
+			event.preventDefault();
+			if (paletteOpen) {
+				paletteOpen = false;
+				return;
+			}
+			if (document.querySelector('dialog[open]')) return;
+			paletteOpen = true;
+		};
 		window.addEventListener('online', onOnline);
 		window.addEventListener('offline', onOffline);
+		window.addEventListener('keydown', onKeydown);
 		return () => {
 			window.removeEventListener('online', onOnline);
 			window.removeEventListener('offline', onOffline);
+			window.removeEventListener('keydown', onKeydown);
 		};
 	});
 
@@ -192,6 +209,20 @@
 		<div class="side-brand">
 			<Brand href="/" wordmark size={24} />
 		</div>
+
+		<button
+			type="button"
+			class="palette-trigger"
+			aria-haspopup="dialog"
+			aria-expanded={paletteOpen}
+			aria-keyshortcuts="Control+K Meta+K"
+			onclick={() => (paletteOpen = true)}
+		>
+			<Icon name="search" size={16} />
+			<span class="palette-trigger-label">Jump to…</span>
+			<kbd class="palette-trigger-kbd">{modKey === '⌘' ? '⌘K' : 'Ctrl K'}</kbd>
+			<span class="sr-only">Search and commands</span>
+		</button>
 
 		<nav class="side-nav scroll-hidden" aria-label="Primary">
 			<ul class="nav-list">
@@ -312,6 +343,17 @@
 
 	<header class="topbar">
 		<Brand href="/" size={22} wordmark />
+		<button
+			type="button"
+			class="btn btn-ghost btn-icon topbar-search"
+			aria-label="Search and commands"
+			aria-haspopup="dialog"
+			aria-expanded={paletteOpen}
+			aria-keyshortcuts="Control+K Meta+K"
+			onclick={() => (paletteOpen = true)}
+		>
+			<Icon name="search" size={18} />
+		</button>
 	</header>
 
 	<div class="main-col">
@@ -431,6 +473,12 @@
 </Dialog>
 
 <ShortcutsDialog bind:open={shortcutsOpen} onclose={() => (shortcutsOpen = false)} />
+<CommandPalette
+	bind:open={paletteOpen}
+	onclose={() => (paletteOpen = false)}
+	onopenShortcuts={() => (shortcutsOpen = true)}
+	onsignout={signOut}
+/>
 
 <div class="sr-only" role="status" aria-live="polite">{liveMessage}</div>
 
@@ -462,6 +510,47 @@
 		min-height: var(--layout-topbar);
 		padding: 0 var(--space-4);
 		flex: 0 0 auto;
+	}
+
+	.palette-trigger {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-height: 36px;
+		margin: 0 var(--space-3) var(--space-2);
+		padding: 0 var(--space-3);
+		border: 1px solid var(--color-hairline);
+		border-radius: var(--radius-control);
+		background: var(--color-sunken);
+		color: var(--color-ink-soft);
+		font-size: var(--text-sm);
+		text-align: left;
+		flex: 0 0 auto;
+	}
+
+	.palette-trigger:hover {
+		background: var(--color-hover);
+		color: var(--color-ink);
+	}
+
+	.palette-trigger-label {
+		flex: 1 1 auto;
+	}
+
+	.palette-trigger-kbd {
+		flex: 0 0 auto;
+		font-size: var(--text-xs);
+		color: var(--color-ink-soft);
+	}
+
+	.topbar-search {
+		flex: 0 0 auto;
+	}
+
+	@media (pointer: coarse) {
+		.palette-trigger {
+			min-height: var(--target-coarse);
+		}
 	}
 
 	.side-nav {
@@ -500,6 +589,16 @@
 		background: var(--color-accent-soft);
 		color: var(--color-accent-soft-ink);
 		font-weight: var(--weight-medium);
+	}
+
+	.nav-item[aria-current='page']::before {
+		content: '';
+		position: absolute;
+		inset-inline-start: 0;
+		inset-block: var(--space-2);
+		width: 2px;
+		border-radius: var(--radius-pill);
+		background: var(--color-accent);
 	}
 
 	.nav-label {
@@ -728,6 +827,17 @@
 
 		.side-nav {
 			padding: var(--space-2) var(--space-1) var(--space-2);
+		}
+
+		.palette-trigger {
+			justify-content: center;
+			margin: 0 var(--space-1) var(--space-2);
+			padding: 0;
+		}
+
+		.palette-trigger-label,
+		.palette-trigger-kbd {
+			display: none;
 		}
 
 		.nav-item {
