@@ -565,6 +565,7 @@ pub fn deliveries_stop_bulk(req: http.Request, ctx: AuthCtx) -> http.Response ne
 pub fn dead_letters_delete(req: http.Request, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, http.SseHub, std.Log } fails { sql.Error } {
     let body: BulkActionReq = std.json.decode_bytes<BulkActionReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with delivery_ids.") }
     if body.delivery_ids.len() == 0 { return api_error(400, "bad_request", "Choose at least one dead letter.") }
+    if body.delivery_ids.len() > 100 { return api_error(400, "too_many", "Update at most 100 dead letters at a time.") }
     let deleted: i64 = 0
     let results: Vec<BulkActionResult> = []
     for did in body.delivery_ids {

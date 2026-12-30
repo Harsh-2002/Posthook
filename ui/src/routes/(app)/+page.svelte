@@ -241,8 +241,8 @@
 				{/snippet}
 			</Alert>
 		{:else if overview && signals}
-			<section aria-label="Signals">
-				<dl class="signal-strip panel">
+			<section aria-label="Signals" class="signal-panel panel">
+				<dl class="signal-strip">
 					<div class="signal-cell">
 						<dt class="eyebrow">Received · 24h</dt>
 						<dd class="signal-value num">{formatNumber(signals.received_24h)}</dd>
@@ -271,26 +271,26 @@
 						<dd class="signal-value num">{formatNumber(queueNow)}</dd>
 						<dd class="signal-sub">{queueSummary}</dd>
 					</div>
-					<div class="signal-foot">
-						{#if needsAttention.length === 0}
-							<span class="small muted">No dead letters or failing destinations.</span>
-						{:else}
-							<span class="small row">
-								<Icon name="alert" size={15} />
-								{pluralize(needsAttention.length, 'delivery', 'deliveries')} need attention
-							</span>
-						{/if}
-						<details class="how">
-							<summary class="small">How these are counted</summary>
-							<p class="small muted">
-								Received counts events stored in the last 24 hours. Delivered counts deliveries
-								whose last attempt returned 2xx in the last 24 hours. Dead letters is the current
-								total. Queue now counts queued and retrying deliveries plus the age of the oldest
-								waiting one.
-							</p>
-						</details>
-					</div>
 				</dl>
+				<div class="signal-foot">
+					{#if needsAttention.length === 0}
+						<span class="small muted">No dead letters or failing destinations.</span>
+					{:else}
+						<span class="small row">
+							<Icon name="alert" size={15} />
+							{pluralize(needsAttention.length, 'delivery', 'deliveries')} need attention
+						</span>
+					{/if}
+					<details class="how">
+						<summary class="small">How these are counted</summary>
+						<p class="small muted">
+							Received counts events stored in the last 24 hours. Delivered counts deliveries whose
+							last attempt returned 2xx in the last 24 hours. Dead letters is the current total.
+							Queue now counts queued and retrying deliveries plus the age of the oldest waiting
+							one.
+						</p>
+					</details>
+				</div>
 			</section>
 
 			{#if needsAttention.length > 0}
@@ -473,10 +473,13 @@
 {/if}
 
 <style>
+	.signal-panel {
+		overflow: hidden;
+	}
+
 	.signal-strip {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		overflow: hidden;
 	}
 
 	@media (min-width: 900px) {
@@ -530,7 +533,6 @@
 	}
 
 	.signal-foot {
-		grid-column: 1 / -1;
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;

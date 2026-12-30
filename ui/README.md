@@ -18,6 +18,8 @@ npm run dev          # Vite dev server on http://localhost:5173, proxies /api �
 npm run check        # svelte-kit sync + svelte-check (0 errors)
 npm run lint         # prettier --check + eslint
 npm run test:unit    # Vitest unit tests (format, JSON, validation, cURL, API client)
+npm run test:e2e     # Playwright E2E + axe suite (requires a built binary; see E2E below)
+npm run test:e2e:ui  # Playwright interactive UI mode
 npm run build        # vite build + CSP hashes + versioned service worker → ui/build
 npm run preview      # Vite preview only; not a model for production headers (serve via Blood)
 npm run icons        # regenerate PNG icons from the Fork mark geometry (static/, static/icons/)
@@ -75,6 +77,8 @@ src/
                              Onboarding, ReceivedChart, OutcomeChart, AppShell,
                              ShortcutsDialog, ToastRegion
   routes/                    file-based client routes listed above
+e2e/                         Playwright E2E + axe specs and per-test binary/mock fixtures
+playwright.config.ts         Chromium, Firefox, and WebKit projects (1280×800; mobile cases inline)
 scripts/
   csp-hashes.mjs             postbuild CSP hash + policy generator
   build-sw.mjs               postbuild versioned service worker from scripts/sw.template.js
@@ -150,19 +154,19 @@ heights; `script-src` stays strict with no `'unsafe-inline'`/`'unsafe-eval'`. Th
 script is the external same-origin `/theme.js`. The build fails if unexpected inline `<style>`
 blocks appear in `200.html`.
 
-Recommended response headers: `Strict-Transport-Security: max-age=63072000; includeSubDomains` on
-HTTPS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy:
-camera=(), microphone=(), geolocation=(), payment=(), usb=()`, `Cross-Origin-Opener-Policy:
-same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`. The console
-never uses `{@html}`, `innerHTML`, `eval`, or `new Function`; ESLint enforces `svelte/no-at-html-tags`
-and all payloads render as text nodes from a JSON tokenizer.
+Response headers sent by the Blood binary: `Strict-Transport-Security: max-age=31536000; includeSubDomains`
+on HTTPS base URLs, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+`Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cross-Origin-Opener-Policy: same-origin`,
+`Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`. The console never uses
+`{@html}`, `innerHTML`, `eval`, or `new Function`; ESLint enforces `svelte/no-at-html-tags` and all
+payloads render as text nodes from a JSON tokenizer.
 
 ## PWA
 
 - `manifest.webmanifest` (standalone, `start_url: /`, icons 192/512 any + 512 maskable, shortcuts
   for Endpoints and Deliveries), icons generated from the Fork mark, and `offline.html`/`offline.css`.
 - `sw.js` is generated at build time from `scripts/sw.template.js`: install precaches hashed
-  `_app/immutable/*` assets and the public shell files; activate deletes older `posthook-shell-*`
+  `/_app/immutable/*` assets and the public shell files; activate deletes older `posthook-shell-*`
   caches and claims clients. Fetch handling bypasses `/api/*`, `/auth/*`, `/login`, `/setup`,
   `/sw.js`, non-GET, cross-origin, and range requests. Navigations are network-only with
   an `/offline.html` fallback and are never cached. Hashed assets are cache-first; shell files are
@@ -174,11 +178,48 @@ and all payloads render as text nodes from a JSON tokenizer.
 
 ## Verification
 
-- `npm run check`: 0 errors (non-blocking Svelte deprecation/a11y warnings only).
+- `npm run check`: 0 errors, 0 warnings (includes `e2e/` and `playwright.config.ts`).
 - `npm run lint`: Prettier and ESLint pass.
-- `npm run test:unit`: unit tests cover `format`, `json`, `validation`, and `api/client`.
+- `npm run test:unit`: 49 unit tests cover `format`, `json`, `validation`, `timeRange`, and `api/client`.
+- `npm run test:e2e`: Playwright + axe E2E suite across Chromium, Firefox, and WebKit.
 - `npm run build`: emits `build/200.html`, `build/_app/immutable/**`, `build/csp-hashes.json`,
   and `build/sw.js`.
+
+## E2E, browser matrix, and accessibility
+
+The committed Playwright suite lives in `e2e/` and runs against the self-contained binary, not a
+live server. Each test starts its own PostHook process on a dynamic port with a fresh temp DB and
+cleans up its process, temp directory, and local mock destination server.
+
+```sh
+# from the repository root: build the binary with the embedded console
+./scripts/build.sh -o /tmp/posthook-ph
+
+cd ui
+npx playwright install chromium firefox webkit          # local; add --with-deps on Linux CI
+POSTHOOK_BIN=/tmp/posthook-ph npm run test:e2e
+POSTHOOK_BIN=/tmp/posthook-ph npm run test:e2e -- --project=chromium
+POSTHOOK_BIN=/tmp/posthook-ph npm run test:e2e:ui
+```
+
+`POSTHOOK_BIN` may be absolute or relative to the `ui/` working directory; when unset, tests look
+for `<repo>/ph`. Playwright projects are `chromium`, `firefox`, and `webkit` at 1280×800. Mobile
+cases (390×844, `hasTouch`) and light/dark themes are covered inside the specs. Set `TMPDIR` to a
+location with space for browser profiles and artifacts when the default temporary filesystem is
+small.
+
+Coverage includes public and private mode flows (setup, onboarding, login, password change, session
+expiry, sign-out), endpoints/slugs/URL rotation, routes with filter preview and discard guards,
+URL-synced event and audit filters, event inspector tabs/cURL/replay, deliveries and dead letters
+against a local mock receiver, destinations, API keys, settings sections, 404, keyboard shortcuts,
+mobile/desktop overflow and touch targets, PWA assets, and WCAG 2.2 A/AA axe scans across key
+routes, dialogs, themes, and auth pages. Service-worker offline fallback is verified in Chromium
+and skipped in Firefox/WebKit. Physical iOS/Android/Safari device install and PWA launch behavior
+are not covered locally; coverage is browser-engine level only.
+
+CI runs the browser install (`npx playwright install --with-deps chromium firefox webkit`) and
+`POSTHOOK_BIN="$RUNNER_TEMP/ph" npm run test:e2e` in the `ui-and-smoke` job after building the
+embedded binary, with a Playwright browser cache in `.github/workflows/ci.yml`.
 
 ## Known limitations
 
@@ -200,17 +241,20 @@ and all payloads render as text nodes from a JSON tokenizer.
   write-only: the edit form shows stored names and requires re-entering every value when replacing
   headers, and saving replaces the whole header set. A custom signing secret can be supplied on
   create; rotation uses a server-generated secret.
-- **Filters:** events support search, method, and signature state (the contract has no time-range or
-  multi-endpoint filter). Deliveries filter by status, endpoint, and destination; dead letters by
-  endpoint and destination.
-- **Unsaved changes guard** is implemented for Settings sections (in-app link capture plus
-  `beforeunload`). Route and destination forms do not intercept navigation; service worker updates
-  are never applied automatically, but the Reload button is not blocked by dirty forms (its copy
-  warns that unsaved changes are lost).
+- **Filters:** events support search (`q`), event type, method, signature state, and preset/custom
+  time ranges (there is no multi-endpoint event filter). Deliveries filter by status, endpoint, and
+  destination; dead letters by endpoint and destination.
+- **Unsaved changes guard** is implemented for the route editor (cancel, tab/page navigation, and
+  `beforeunload`) and Settings sections (in-app link capture plus `beforeunload`). Destination forms
+  do not intercept navigation; service worker updates are never applied automatically, but the
+  Reload button is not blocked by dirty forms (its copy warns that unsaved changes are lost).
 - **Dead-letter bulk delete** and endpoint deletion use explicit confirmation dialogs naming the
   target and consequences (no typed phrase).
-- **No committed Playwright E2E suite.** Playwright is available as a dev dependency for local browser checks.
+- **Browser coverage is engine-level only.** The committed Playwright suite covers Chromium,
+  Firefox, and WebKit at desktop and mobile viewport sizes, including axe checks and a Chromium
+  service-worker offline fallback. Physical devices and browser install prompts are not tested.
 - **Offline behavior:** cold offline navigations use `offline.html`; inside a loaded page the shell
   shows an offline banner and disables nothing beyond what the server rejects, relying on inline
   request errors. No private data is cached and there is no offline queue.
-- **Svelte warnings** are non-failing; `svelte-check` passes with 0 errors.
+- **Svelte diagnostics:** `svelte-check` must stay at 0 errors and 0 warnings; the build is expected
+  to emit no Svelte deprecation/a11y warnings.

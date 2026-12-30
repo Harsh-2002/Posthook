@@ -354,12 +354,135 @@ fn parse_ipv4_literal(host: str) -> Option<[u8; 4]> {
     let out: [u8; 4] = [0u8; 4]
     for i in 0..4 {
         let p: str = parts[i]
-        if !is_digits(p) || p.len() > 3 { return .None }
+        if p.len() == 0 || p.len() > 3 { return .None }
+        if !is_digits(p) { return .None }
+        if p.len() > 1 && p.byte(0) == '0' { return .None }
         let v: u64 = std.num.parse_u64(p) ?? return .None
         if v > 255 { return .None }
         out[i] = v.to_u8()
     }
     .Some(out)
+}
+fn is_hex_digit(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+fn hex_value(b: u8) -> Option<u32> {
+    if b >= '0' && b <= '9' { .Some(b.to_u32() - 48u32) }
+    else if b >= 'a' && b <= 'f' { .Some(b.to_u32() - 87u32) }
+    else if b >= 'A' && b <= 'F' { .Some(b.to_u32() - 55u32) }
+    else { .None }
+}
+fn parse_ipv6_group(s: str) -> Option<u16> {
+    if s.len() < 1 || s.len() > 4 { return .None }
+    let v: u32 = 0
+    for i in 0..s.len() {
+        let .Some(n) = hex_value(s.byte(i)) else { return .None }
+        v = (v << 4u32) | n
+    }
+    .Some(v.to_u16())
+}
+fn parse_ipv6_groups(side: str, allow_ipv4_last: bool) -> Option<Vec<u16>> {
+    let out: Vec<u16> = []
+    if side.len() == 0 { return .Some(out) }
+    let tokens: Vec<str> = side.split(":")
+    let last: u64 = tokens.len() - 1
+    for i in 0..tokens.len() {
+        let tok: str = tokens[i]
+        if tok.len() == 0 { return .None }
+        if i == last && allow_ipv4_last && tok.contains(".") {
+            let .Some(ip) = parse_ipv4_literal(tok) else { return .None }
+            let hi: u16 = ((ip[0].to_u32() << 8u32) | ip[1].to_u32()).to_u16()
+            let lo: u16 = ((ip[2].to_u32() << 8u32) | ip[3].to_u32()).to_u16()
+            out.push(hi)
+            out.push(lo)
+        } else {
+            let .Some(g) = parse_ipv6_group(tok) else { return .None }
+            out.push(g)
+        }
+    }
+    .Some(out)
+}
+fn parse_ipv6_literal(text: str) -> Option<[u8; 16]> {
+    if text.len() == 0 || text.contains("%") { return .None }
+    let halves: Vec<str> = text.split("::")
+    if halves.len() > 2 { return .None }
+    let groups: Vec<u16> = []
+    if halves.len() == 1 {
+        let .Some(all) = parse_ipv6_groups(text, true) else { return .None }
+        if all.len() != 8 { return .None }
+        for i in 0..all.len() { groups.push(all[i]) }
+    } else {
+        let left: str = halves[0]
+        let right: str = halves[1]
+        let .Some(lg) = parse_ipv6_groups(left, false) else { return .None }
+        let .Some(rg) = parse_ipv6_groups(right, true) else { return .None }
+        let lglen: u64 = lg.len()
+        let rglen: u64 = rg.len()
+        if lglen + rglen > 7 { return .None }
+        let i: u64 = 0
+        while i < lglen {
+            groups.push(lg[i])
+            i += 1
+        }
+        let zeros: u64 = 8 - lglen - rglen
+        let z: u64 = 0
+        while z < zeros {
+            groups.push(0u16)
+            z += 1
+        }
+        let j: u64 = 0
+        while j < rglen {
+            groups.push(rg[j])
+            j += 1
+        }
+    }
+    if groups.len() != 8 { return .None }
+    let out: [u8; 16] = [0u8; 16]
+    for i in 0..8 {
+        let g: u16 = groups[i]
+        out[i * 2] = ((g >> 8u16) & 255u16).to_u8()
+        out[i * 2 + 1] = (g & 255u16).to_u8()
+    }
+    .Some(out)
+}
+fn ipv6_is_link_local(ip: [u8; 16]) -> bool {
+    ip[0] == 254 && (ip[1] & 192) == 128
+}
+fn ipv6_is_multicast(ip: [u8; 16]) -> bool {
+    ip[0] == 255
+}
+fn ipv6_is_fd00_ec2(ip: [u8; 16]) -> bool {
+    ip[0] == 253 && ip[1] == 0 && ip[2] == 14 && ip[3] == 194
+}
+fn ipv6_mapped_ipv4(ip: [u8; 16]) -> Option<[u8; 4]> {
+    let i: u64 = 0
+    while i < 10 {
+        if ip[i] != 0 { return .None }
+        i += 1
+    }
+    if ip[10] != 255 || ip[11] != 255 { return .None }
+    let out: [u8; 4] = [ip[12], ip[13], ip[14], ip[15]]
+    .Some(out)
+}
+fn is_numeric_label(s: str) -> bool {
+    if s.len() == 0 { return false }
+    if is_digits(s) { return true }
+    let lower: str = std.text.lower(s)
+    if lower.len() < 3 || !lower.starts_with("0x") { return false }
+    let i: u64 = 2
+    while i < lower.len() {
+        if !is_hex_digit(lower.byte(i)) { return false }
+        i += 1
+    }
+    true
+}
+fn looks_like_numeric_host(host: str) -> bool {
+    let parts: Vec<str> = host.split(".")
+    if parts.len() == 0 { return false }
+    for p in parts {
+        if !is_numeric_label(p) { return false }
+    }
+    true
 }
 
 fn ipv4_is_link_local(ip: [u8; 4]) -> bool {
@@ -399,27 +522,52 @@ pub fn validate_destination_url(url: str, ssrf_policy: str, allow_http: bool) ->
     if authority.len() == 0 { return .Some("Destination URL is missing a host.") }
     if authority.contains("@") { return .Some("Destination URL must not include credentials.") }
     let host_raw: str = authority.clone()
-    if authority.starts_with("[") {
+    let bracket_host: bool = authority.starts_with("[")
+    if bracket_host {
         let close: u64 = authority.find("]") catch { std.NotFound {} => return .Some("Destination URL has an invalid IPv6 host.") }
-        host_raw = authority[0..close + 1].clone()
+        let close_end: u64 = close + 1
+        if close_end < authority.len() {
+            let tail: str = authority[close_end..authority.len()].clone()
+            if !tail.starts_with(":") { return .Some("Destination URL has an invalid port.") }
+            if tail.len() < 2 || !is_digits(tail[1..tail.len()]) { return .Some("Destination URL has an invalid port.") }
+        }
+        host_raw = authority[0..close_end].clone()
     } else if authority.contains(":") {
         let parts: Vec<str> = authority.split(":")
         if parts.len() != 2 || !is_digits(parts[1]) { return .Some("Destination URL has an invalid port.") }
         host_raw = parts[0].clone()
     }
-    let host: str = std.text.lower(host_raw)
-    if host == "metadata.google.internal" || host == "metadata" || host == "instance-data" {
-        return .Some("Cloud metadata hostnames are never allowed.")
-    }
-    if host.len() == 0 || host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal") {
-        if ssrf_policy != "private" { return .Some("This host is private or local. Set the destination to private policy to allow it.") }
-    }
-    if host.starts_with("[") {
-        if host.starts_with("[fe80") || host.starts_with("[ff") || host.starts_with("[fd00:ec2") {
+    let host_lower: str = std.text.lower(host_raw)
+    if bracket_host {
+        let inner: str = host_lower[1..host_lower.len() - 1].clone()
+        let .Some(ip6) = parse_ipv6_literal(inner) else { return .Some("Destination URL has an invalid IPv6 host.") }
+        if ipv6_mapped_ipv4(ip6) is .Some(mapped) {
+            if ipv4_is_link_local(mapped) {
+                return .Some("Link-local and metadata addresses are never allowed.")
+            }
+            if ipv4_is_private(mapped) || ipv4_is_loopback(mapped) {
+                if ssrf_policy != "private" { return .Some("Private IP destinations require the private policy.") }
+            }
+            return .None
+        }
+        if ipv6_is_link_local(ip6) || ipv6_is_multicast(ip6) || ipv6_is_fd00_ec2(ip6) {
             return .Some("Link-local and metadata addresses are never allowed.")
         }
         if ssrf_policy != "private" { return .Some("IPv6 destinations require the private policy.") }
         return .None
+    }
+    let host_trimmed: str = if host_lower.ends_with(".") && host_lower.len() > 1 {
+        host_lower[0..host_lower.len() - 1].clone()
+    } else {
+        host_lower.clone()
+    }
+    let host: str = host_trimmed
+    if host.len() == 0 { return .Some("Destination URL is missing a host.") }
+    if host == "metadata.google.internal" || host == "metadata" || host == "instance-data" {
+        return .Some("Cloud metadata hostnames are never allowed.")
+    }
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal") {
+        if ssrf_policy != "private" { return .Some("This host is private or local. Set the destination to private policy to allow it.") }
     }
     if parse_ipv4_literal(host) is .Some(ip) {
         if ipv4_is_link_local(ip) {
@@ -428,8 +576,10 @@ pub fn validate_destination_url(url: str, ssrf_policy: str, allow_http: bool) ->
         if ipv4_is_private(ip) || ipv4_is_loopback(ip) {
             if ssrf_policy != "private" { return .Some("Private IP destinations require the private policy.") }
         }
-    } else if host.ends_with(".localhost") || host == "localhost" {
-        if ssrf_policy != "private" { return .Some("Private destinations require the private policy.") }
+        return .None
+    }
+    if looks_like_numeric_host(host) {
+        return .Some("Destination URL host must be a canonical IPv4 address or hostname.")
     }
     .None
 }

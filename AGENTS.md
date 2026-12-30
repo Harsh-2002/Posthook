@@ -21,14 +21,21 @@ Read first when relevant: `README.md` (quick start), `docs/GUIDE.md` (install/ru
   `security_tests.blood`).
 - `src/embedded_ui.blood` — committed **stub**; `scripts/build.sh` temporarily replaces it with
   generated base64 assets and restores the stub on exit. Never edit it by hand.
-- `ui/` — SvelteKit 3 SPA (`ui/src/lib/components`, `ui/src/routes`, stores, API client, styles).
+- `ui/` — SvelteKit 3 SPA (`ui/src/lib/components`, `ui/src/routes`, stores, API client, styles);
+  committed Playwright + axe suite in `ui/e2e/` with `ui/playwright.config.ts`.
   CRITICAL UI rules: SSE only (no polling), no global live/pause control, Signal Ledger tokens,
   responsive 320–1440, light/dark.
-- `scripts/build.sh` — canonical build: UI build → embed assets → `blood build` → self-contained `ph`.
+- `scripts/build.sh` — canonical build: verify Blood packages → UI build → embed assets → `blood build` → self-contained `ph`.
 - `scripts/embed-ui.mjs` — walks `ui/build` and generates `src/embedded_ui.blood`.
 - `scripts/install.sh` — local (`~/.local`) or root systemd install of the single binary.
 - `scripts/smoke.sh` — embedded-binary smoke test (temp DB, no `POSTHOOK_WEB_DIR`).
-- `.github/workflows/ci.yml` — backend checks, console checks/build, embedded-binary smoke test.
+- `scripts/backend-e2e.py`, `scripts/cli-e2e.sh`, `scripts/bench-db.py` — full HTTP API E2E,
+  complete CLI command E2E, and large-volume search/audit benchmark (accept a binary path).
+- `scripts/security-e2e.py` — adversarial auth/CSRF/scopes/SSRF/rate-limit/headers/anonymization checks.
+- `scripts/backup.sh`, `scripts/restore.sh` — fail-closed offline backup and verified restore;
+  `scripts/test-backup.sh`, `scripts/test-install.sh` cover backup/restore and install/systemd unit generation.
+- `.github/workflows/ci.yml` — backend checks, API/CLI/security/ops integration, console
+  checks/build, embedded-binary smoke test, and Playwright E2E + axe across Chromium/Firefox/WebKit.
 - `docs/` — `GUIDE.md` (full operator/deployment guide), `API.md`, `console.png` (README screenshot, synthetic demo data).
 - `ui/scripts/` — service-worker, CSP hash and icon generators used by `npm run build`.
 
@@ -45,15 +52,22 @@ blood test
 
 # Frontend
 cd ui
-npm run check
+npm run check                      # must stay 0 errors, 0 warnings
 npm run lint
 npm run test:unit
 npm run build
+# Playwright + axe E2E against a built binary (all 3 engines; needs browsers installed)
+POSTHOOK_BIN=/path/to/ph npm run test:e2e
+cd ..
 
 # Full standalone single binary (console embedded)
 ./scripts/build.sh                 # -> ./ph
 ./scripts/build.sh --skip-ui       # reuse ui/build
 ./scripts/smoke.sh ./ph            # embedded UI/API/CLI smoke test
+python3 scripts/backend-e2e.py ./ph
+./scripts/cli-e2e.sh ./ph
+python3 scripts/security-e2e.py ./ph
+./scripts/test-backup.sh ./ph && ./scripts/test-install.sh ./ph
 ```
 
 Rules:
@@ -120,7 +134,8 @@ Rules:
   from Configure/More, refreshed on SSE `config.updated` (never poll).
 - Verify UI changes in a headless browser (isolated Playwright, never a real browser profile)
   across 320/390/768/1024/1280/1440 and light/dark, including no horizontal overflow, console
-  errors, focus/keyboard behavior and empty/loading/error states.
+  errors, focus/keyboard behavior and empty/loading/error states. Run the committed Playwright + axe
+  suite (`ui/e2e/`) for public/private flows; `svelte-check` must remain 0 errors and 0 warnings.
 - PWA shell is cached only for public shell assets; never cache `/api/*` or auth responses.
 - README screenshot (`docs/console.png`) must use synthetic demo data only.
 

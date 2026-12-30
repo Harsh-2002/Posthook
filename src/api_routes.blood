@@ -95,27 +95,49 @@ pub fn routes_create(req: http.Request, ctx: AuthCtx) -> http.Response needs { s
 pub fn routes_patch(req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
     let .Some(_row) = route_by_id(id.clone())? else { return api_error(404, "not_found", "Route not found.") }
     let body: RoutePatchReq = std.json.decode_bytes<RoutePatchReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected a JSON patch object.") }
+    let raw_json: std.json.Value = std.json.Value.parse_bytes(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected a JSON patch object.") }
+    let raw_filter_null: bool = false
+    if raw_json.get_view("filter") is .Some(fv) {
+        if fv.is_null() { raw_filter_null = true }
+    }
     let now: i64 = now_ms()
+    let new_name: Option<str> = .None
     if body.name is .Some(v) {
         let nm: str = v.trim().clone()
         if nm.len() > 80 { return api_error(400, "invalid_name", "Name must be 80 characters or fewer.") }
+        new_name = .Some(nm)
+    }
+    let new_transform: Option<str> = .None
+    if body.transform is .Some(v) {
+        let tr: str = v.trim().clone()
+        if !valid_transform(tr.clone()) { return api_error(400, "invalid_transform", "Transform must be original or envelope.") }
+        new_transform = .Some(tr)
+    }
+    let new_filter: Option<str> = .None
+    if body.filter is .Some(f) {
+        if validate_filter(f) is .Some(msg) { return api_error(400, "invalid_filter", msg) }
+        new_filter = .Some(filter_to_json(f))
+    }
+    let new_dest_ids: Option<Vec<str>> = body.destination_ids
+    if new_dest_ids is .Some(ids) {
+        if validate_destination_ids(ids.clone())? is .Some(msg) { return api_error(400, "invalid_destinations", msg) }
+    }
+    if new_name is .Some(nm) {
         let _ = sql"UPDATE routes SET name = ${nm}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }
     if body.enabled is .Some(v) {
         let _ = sql"UPDATE routes SET enabled = ${v}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }
-    if body.transform is .Some(v) {
-        let tr: str = v.trim().clone()
-        if !valid_transform(tr.clone()) { return api_error(400, "invalid_transform", "Transform must be original or envelope.") }
+    if new_transform is .Some(tr) {
         let _ = sql"UPDATE routes SET transform = ${tr}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }
-    if body.filter is .Some(f) {
-        if validate_filter(f) is .Some(msg) { return api_error(400, "invalid_filter", msg) }
-        let fj: str = filter_to_json(f)
+    if raw_filter_null {
+        let _ = sql.exec("UPDATE routes SET filter_json = NULL, updated_at_ms = ? WHERE id = ?", [sql.int(now), sql.text(id.clone())])?
+    }
+    if new_filter is .Some(fj) {
         let _ = sql"UPDATE routes SET filter_json = ${fj}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }
-    if body.destination_ids is .Some(ids) {
-        if validate_destination_ids(ids.clone())? is .Some(msg) { return api_error(400, "invalid_destinations", msg) }
+    if new_dest_ids is .Some(ids) {
         replace_route_destinations(id.clone(), ids)?
         let _ = sql"UPDATE routes SET updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }

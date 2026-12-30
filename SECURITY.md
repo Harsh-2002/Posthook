@@ -23,21 +23,28 @@ may take time.
   instance, or place an access gate in front during initial provisioning.
 - **Secrets and backups:** endpoint and destination secrets plus extra headers are sealed with
   AES-256-GCM using a master key stored next to the database (`<db>.master.key`). Back up the
-  master key separately from the database. Losing it makes stored secrets unrecoverable.
+  master key separately from the database. Losing it makes stored secrets unrecoverable. For a
+  consistent single-node backup, stop the server and use `scripts/backup.sh` (fail-closed: refuses
+  if the database/WAL/SHM/key are held open or change during copy, verifies with `ph doctor`, and
+  records SHA-256 hashes); restore with `scripts/restore.sh` into an empty/new target. If
+  `POSTHOOK_MASTER_KEY` is supplied via env, back that value up separately.
 - **Single node and database file:** run one PostHook process per SQLite database behind a process
   supervisor. The local database is opened in SQLite trusted mode (with a 32 MiB writer cache) for
   performance; keep the database and master key files operator-owned (`0600`), on local storage, and
   never share them with untrusted writers.
-- **Destination SSRF:** destination URLs are validated on save, but DNS names are resolved by the
-  outbound HTTP client and are not pinned or re-checked against private ranges. Treat destination
-  creation as an owner-only trusted action.
+- **Destination SSRF:** destination URLs are validated on save, including canonical IPv4/IPv6
+  literals and IPv4-mapped IPv6; cloud metadata names/link-local addresses and non-canonical
+  numeric IPv4 aliases (decimal/hex/octal/shorthand) are rejected. However DNS names are resolved
+  by the outbound HTTP client and are not pinned or re-checked against private ranges at delivery
+  time. Treat destination creation as an owner-only trusted action; do not allow untrusted users
+  to create destinations.
 - **Operations endpoints and audit:** `/healthz`, `/readyz`, and aggregate Prometheus `/metrics`
-  are unauthenticated in both modes and expose no IDs, slugs, URLs, or secrets; gate them at the
-  reverse proxy if version/mode/count metadata is sensitive. Audit entries are best-effort and must
-  not contain secrets, tokens, or ingress slugs; there is no automatic audit retention purge.
+  are unauthenticated in both modes, accept only GET/HEAD, and expose no IDs, slugs, URLs, or
+  secrets; gate them at the reverse proxy if version/mode/count metadata is sensitive. Unknown
+  `/api` paths outside `/api/v1` return JSON 404s. Audit entries are best-effort and must not
+  contain secrets, tokens, or ingress slugs; there is no automatic audit retention purge.
   `ph doctor` reads the local database without migrating or creating a missing master key and
-  prints no key values. Stop the server or copy the database together with its WAL files for a
-  consistent backup.
+  prints no key values.
 
 ## Public mode
 

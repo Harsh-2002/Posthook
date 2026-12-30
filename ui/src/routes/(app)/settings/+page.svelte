@@ -509,6 +509,18 @@
 	let passwordError = $state<string | null>(null);
 	let passwordSuccess = $state<string | null>(null);
 	let passwordFieldError = $state<string | null>(null);
+	let currentPasswordError = $derived(
+		passwordFieldError && !currentPassword ? passwordFieldError : null
+	);
+	let newPasswordError = $derived(
+		passwordFieldError &&
+			(newPassword.length < 12 || (currentPassword.length > 0 && newPassword === currentPassword))
+			? passwordFieldError
+			: null
+	);
+	let confirmPasswordError = $derived(
+		passwordFieldError && newPassword !== confirmPassword ? passwordFieldError : null
+	);
 
 	async function changePassword() {
 		if (passwordBusy) return;
@@ -1108,7 +1120,7 @@
 									label="Current password"
 									autocomplete="current-password"
 									bind:value={currentPassword}
-									error={passwordFieldError && !currentPassword ? passwordFieldError : null}
+									error={currentPasswordError}
 									oninput={() => {
 										passwordFieldError = null;
 										passwordError = null;
@@ -1121,7 +1133,7 @@
 									hint="At least 12 characters."
 									autocomplete="new-password"
 									bind:value={newPassword}
-									error={passwordFieldError && newPassword.length < 12 ? passwordFieldError : null}
+									error={newPasswordError}
 									oninput={() => {
 										passwordFieldError = null;
 										passwordError = null;
@@ -1133,9 +1145,7 @@
 									label="Confirm new password"
 									autocomplete="new-password"
 									bind:value={confirmPassword}
-									error={passwordFieldError && newPassword !== confirmPassword
-										? passwordFieldError
-										: null}
+									error={confirmPasswordError}
 									oninput={() => {
 										passwordFieldError = null;
 										passwordError = null;

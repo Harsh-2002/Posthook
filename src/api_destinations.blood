@@ -176,17 +176,37 @@ pub fn destinations_patch(req: http.Request, ctx: AuthCtx, state: AppState, id: 
     if validate_destination_url(eff_url.clone(), eff_ssrf.clone(), eff_allow && settings.allow_http_destinations) is .Some(msg) {
         return api_error(400, "invalid_url", msg)
     }
+    let new_name: Option<str> = .None
     if body.name is .Some(v) {
         let nm: str = v.trim().clone()
         if nm.len() < 1 || nm.len() > 80 { return api_error(400, "invalid_name", "Name must be 1-80 characters.") }
+        new_name = .Some(nm)
+    }
+    let new_method: Option<str> = .None
+    if body.method is .Some(v) {
+        let m: str = v.trim().clone()
+        if !valid_dest_method(m.clone()) { return api_error(400, "invalid_method", "Method must be POST, PUT, or PATCH.") }
+        new_method = .Some(m)
+    }
+    let new_timeout: Option<i64> = .None
+    if body.timeout_ms is .Some(t) {
+        if t < 1000 || t > 60_000 { return api_error(400, "invalid_timeout", "Timeout must be 1-60 s.") }
+        new_timeout = .Some(t)
+    }
+    let new_headers: Option<HeadersPack> = .None
+    if body.headers is .Some(hs) {
+        match pack_headers(id.clone(), state.master_key.view_of(), hs) {
+            .Ok(p) => { new_headers = .Some(p) },
+            .Err(msg) => return api_error(400, "invalid_headers", msg),
+        }
+    }
+    if new_name is .Some(nm) {
         let _ = sql"UPDATE destinations SET name = ${nm}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }
     if body.url is .Some(_) {
         let _ = sql"UPDATE destinations SET url = ${eff_url}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }
-    if body.method is .Some(v) {
-        let m: str = v.trim().clone()
-        if !valid_dest_method(m.clone()) { return api_error(400, "invalid_method", "Method must be POST, PUT, or PATCH.") }
+    if new_method is .Some(m) {
         let _ = sql"UPDATE destinations SET method = ${m}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }
     if body.ssrf_policy is .Some(_) {
@@ -195,15 +215,10 @@ pub fn destinations_patch(req: http.Request, ctx: AuthCtx, state: AppState, id: 
     if body.allow_http is .Some(_) {
         let _ = sql"UPDATE destinations SET allow_http = ${eff_allow}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }
-    if body.timeout_ms is .Some(t) {
-        if t < 1000 || t > 60_000 { return api_error(400, "invalid_timeout", "Timeout must be 1-60 s.") }
+    if new_timeout is .Some(t) {
         let _ = sql"UPDATE destinations SET timeout_ms = ${t}, updated_at_ms = ${now} WHERE id = ${id}".exec()?
     }
-    if body.headers is .Some(hs) {
-        let pack: HeadersPack = match pack_headers(id.clone(), state.master_key.view_of(), hs) {
-            .Ok(p) => p,
-            .Err(msg) => return api_error(400, "invalid_headers", msg),
-        }
+    if new_headers is .Some(pack) {
         let sealed_val: sql.Val = opt_bytes(pack.sealed)
         let names: str = pack.names_json.clone()
         let _ = sql"UPDATE destinations SET extra_headers_sealed = ${sealed_val}, extra_header_names_json = ${names}, updated_at_ms = ${now} WHERE id = ${id}".exec()?

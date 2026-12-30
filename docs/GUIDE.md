@@ -68,10 +68,36 @@ hooks.example.com {
 Set `POSTHOOK_BASE_URL=https://hooks.example.com` in `/etc/posthook/posthook.env`, then
 `sudo systemctl restart posthook`. Keep `POSTHOOK_ADDR=127.0.0.1` so the server is only reachable
 through the proxy. Back up the database (`posthook.db` plus any `-wal`/`-shm` files) and
-`posthook.db.master.key` separately; losing the master key makes stored endpoint/destination
-secrets unrecoverable. Bundled SQLite has no online backup/VACUUM INTO helper: for a consistent
-backup, stop PostHook and copy the database files together with the master key (never copy only the
-main file while WAL writes are in flight).
+`posthook.db.master.key` separately with the fail-closed offline scripts below; losing the master
+key makes stored endpoint/destination secrets unrecoverable. Bundled SQLite has no online
+backup/VACUUM INTO helper—stop PostHook before copying (never copy the main file while WAL writes
+are in flight).
+
+### Backup and restore (single node)
+
+Backups require stopping the server first. `scripts/backup.sh` fails closed if any process holds
+the database, WAL/SHM files, or master key open, if a rollback journal exists, or if source files
+change during copying.
+
+```sh
+sudo systemctl stop posthook
+./scripts/backup.sh --db /var/lib/posthook/posthook.db \
+  --out /var/backups/posthook-$(date -u +%Y%m%dT%H%M%SZ) \
+  --ph /usr/local/bin/ph
+sudo systemctl start posthook
+
+# Restore into a new/empty directory (--force replaces only managed PostHook files):
+./scripts/restore.sh --backup /var/backups/posthook-... \
+  --target /var/lib/posthook-restored \
+  --ph /usr/local/bin/ph
+```
+
+Artifacts are mode-0700 directories with mode-0600 files: `manifest.txt` (format, timestamps,
+`key_source`, and per-file SHA-256/size/mode/mtime), `posthook.db`, optional `-wal`/`-shm` files,
+and `posthook.db.master.key` when the key is file-based. If `POSTHOOK_MASTER_KEY` is used, the
+manifest records `key_source=env` and the key value is not copied—back it up separately. Restore
+validates the manifest, exact file set, hashes, sizes/modes, key consistency, and `ph doctor`
+integrity on a throwaway copy before writing; it refuses non-empty targets unless `--force`.
 
 ### Choose a mode
 
@@ -286,8 +312,14 @@ embedded/static files), `cli.blood` (management CLI), `doctor.blood` (local data
 - `src/` — Blood backend (single binary, embedded console, management CLI, tests).
 - `ui/` — SvelteKit 3 operator console source, scripts and PWA assets.
 - `scripts/` — `build.sh` (console + embedded single binary), `embed-ui.mjs` (asset generator),
-  `install.sh` (local or systemd deployment), `smoke.sh` (embedded-binary smoke test).
-- `.github/workflows/ci.yml` — backend checks, console checks/build, and embedded-binary smoke test.
+  `install.sh` (local or systemd deployment), `smoke.sh` (embedded-binary smoke test),
+  `backend-e2e.py` / `cli-e2e.sh` / `security-e2e.py` (API, CLI, adversarial security suites),
+  `backup.sh` / `restore.sh` + `test-backup.sh` / `test-install.sh` (fail-closed offline backup,
+  restore, install/systemd validation), `bench-db.py` (search/audit volume benchmark).
+- `ui/e2e/` + `ui/playwright.config.ts` — Playwright E2E and axe checks across Chromium, Firefox,
+  WebKit (desktop + mobile, light/dark, public/private flows, PWA assets/offline fallback).
+- `.github/workflows/ci.yml` — backend checks, API/CLI/security/backup/install integration,
+  console checks/build, embedded-binary smoke test, and Playwright E2E + axe matrix.
 - `docs/` — API reference and README screenshot.
 - `PRODUCT.md`, `DESIGN.md`, `SECURITY.md`, `AGENTS.md` — product, design system, security policy
   and AI-agent working instructions.
@@ -320,6 +352,27 @@ attempts ≈ **25.3 MB DB** after graceful checkpoint (WAL 0; up to ~6.8 MB WAL 
 roughly 1–1.5 KB per stored event including its body and delivery/attempt rows. Idle RSS is about
 16–18 MiB; the 32 MiB SQLite writer cache is the main contributor to the ~83 MiB peak under load.
 
+### Search and audit query benchmark
+
+Measured on a local Debian host with `scripts/bench-db.py` on a stub binary (no console assets) and
+10,000 stored JSON events, 25 iterations per query, loopback, 2026-12-30. Numbers are indicative
+single-node results:
+
+| Workload | Requests | req/s | p50 ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Ingest (10,000 events, concurrent) | 10,000 | 330.3 | 15.91 | 35.06 |
+| Event list baseline | 25 | 612.4 | 1.32 | 3.21 |
+| Search `q` in body | 25 | 17.5 | 56.27 | 64.28 |
+| Search `q` in headers | 25 | 17.2 | 57.91 | 60.34 |
+| `event_type` filter (indexed) | 25 | 703.9 | 1.25 | 2.34 |
+| Time range filter (indexed) | 25 | 865.4 | 1.04 | 2.03 |
+| Audit list | 25 | 2140.9 | 0.42 | 0.81 |
+| 4 concurrent list readers | 100 | 1337.0 | 2.15 | 4.51 |
+
+The LIKE-based full-text scan (`q` over body/headers) is the slow path (~17 req/s at 10k events);
+indexed filters and audit queries are sub-millisecond at this volume. `blood test` includes a
+v1→v2 populated-database migration preservation test.
+
 ## Security and limits
 
 - **Pre-alpha dependencies:** Blood and its `std.crypto`, `pkg/http` TLS and related crypto are
@@ -330,10 +383,12 @@ roughly 1–1.5 KB per stored event including its body and delivery/attempt rows
   up separately from the database. Losing it makes stored secrets unrecoverable.
 - **SSRF:** destinations are validated on save (`https://` required unless HTTP is explicitly
   enabled for the destination; cloud metadata names and link-local addresses always rejected;
-  private/loopback hosts require the private policy). The outbound client is configured with
+  private/loopback hosts require the private policy; IPv4/IPv6 literals including IPv4-mapped
+  IPv6 are parsed and non-canonical numeric IPv4 aliases such as decimal, hex, octal, and
+  shorthand forms are rejected). The outbound client is configured with
   `allow_http`/`allow_private_ips` enabled so those validated targets work; DNS names are resolved
-  by the HTTP client and not pinned/checked against private ranges. Treat destination creation as
-  an owner-only trusted action until that is hardened.
+  by the HTTP client and not pinned/checked against private ranges at delivery time. Treat
+  destination creation as an owner-only trusted action until DNS pinning is added.
 - **Rate limits:** ingress rate limiting is in-memory per endpoint (resets on restart), and
   login/setup/password-change attempts are rate limited per process. There are no per-IP/global
   rate limits or per-route retry overrides. API-key `last_used_at` is updated at most once per
@@ -381,28 +436,48 @@ blood lint
 ./scripts/build.sh          # verifies packages, builds ui/build, embeds assets, produces self-contained ph
 
 cd ui
-npm run check
+npm run check                    # must stay 0 errors, 0 warnings
 npm run lint
 npm run test:unit
 npm run build
+npx playwright install chromium firefox webkit   # first time/after Playwright upgrade
+POSTHOOK_BIN=../ph npm run test:e2e              # Playwright + axe, all 3 engines
+cd ..
+
+# Full integration suites against the built binary (stub binary is fine for API/CLI/security/ops)
+python3 scripts/backend-e2e.py ./ph
+./scripts/cli-e2e.sh ./ph
+python3 scripts/security-e2e.py ./ph
+./scripts/test-backup.sh ./ph
+./scripts/test-install.sh ./ph
+python3 scripts/bench-db.py ./ph --events 10000 --iterations 25 --concurrency 8
 ```
 
 `blood build posthook.main -o ph` alone compiles with the stub embedded assets (useful for API/CLI
 work only); use `scripts/build.sh` for any binary that should serve the console. Run
-`blood test` for backend behavior/security tests and UI checks for frontend changes.
+`blood test` for backend behavior/security/migration tests and UI checks for frontend changes.
+`backend-e2e.py` covers public/private auth, CRUD, events/search/replay, deliveries/dead letters,
+audit/metrics and negative cases; `security-e2e.py` covers CSRF/scopes/SSRF/signatures/rate limits/
+headers/anonymization; `backup.sh`/`restore.sh` are tested by `test-backup.sh`; `test-install.sh`
+validates local install plus systemd unit generation (in a namespace when available).
 
 After `./scripts/build.sh`, `./scripts/smoke.sh ./ph` (optionally pass a port) starts the binary
 with a temporary database and no `POSTHOOK_WEB_DIR`, then checks the embedded console/CSP/PWA, CLI,
 SSE ready frame, direct-root ingress, UUIDv7 default/custom/renamed slugs, `/in/` rejection,
 full-text/header search, event-type and time filters, URL rotation, audit API, Prometheus metrics,
-and offline `ph doctor`. CI (`.github/workflows/ci.yml`) runs backend `blood check`/`lint`/`test`,
-console `check`/`lint`/`test:unit`/`build` on Node 26, then builds the embedded binary and runs the
-smoke script.
+and offline `ph doctor`. CI (`.github/workflows/ci.yml`) runs:
+- `backend`: `blood check`/`lint`/`test` (16 tests incl. populated v1→v2 migration preservation).
+- `integration`: stub binary build + backend API E2E, full CLI E2E, 169-check security E2E,
+  75-check backup/restore test, install/systemd unit test.
+- `ui-and-smoke`: Node 26 console `check`/`lint`/`test:unit`/`build`, Playwright browsers,
+  embedded binary build + smoke script, then 26 Playwright specs across Chromium/Firefox/WebKit
+  (76 passed, 2 intentional Firefox/WebKit skips for the Chromium-only service-worker offline
+  fallback test) including 39 axe WCAG 2.2 A/AA scans per engine with 0 violations.
 
 Deployment notes: run the single binary under a supervisor on a private address, put Caddy (TLS)
 in front, set `POSTHOOK_BASE_URL=https://hooks.example.com`, mount the database + master key on
-persistent storage, and back up both (offline copy with WAL files, or host SQLite backup tooling).
-No console asset directory is required.
+persistent storage, and back up both with `scripts/backup.sh` while the server is stopped (see
+[Backup and restore](#backup-and-restore-single-node)). No console asset directory is required.
 
 ## License
 

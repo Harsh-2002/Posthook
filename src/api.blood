@@ -11,9 +11,9 @@ fn is_mutation(m: http.Method) -> bool {
 }
 
 fn required_scope(method: http.Method, rel: str) -> str {
+    if rel == "api-keys" || rel.starts_with("api-keys/") { return "keys" }
     if method is .Get || method is .Head { return "read" }
     if rel == "setup" || rel == "session" || rel == "session/password" { return "" }
-    if rel == "api-keys" || rel.starts_with("api-keys/") { return "keys" }
     if rel == "filters/preview" { return "read" }
     if rel == "events/replay" || rel.ends_with("/replay") { return "replay" }
     if rel.starts_with("deliveries") || rel.starts_with("dead-letters") { return "replay" }
@@ -60,7 +60,17 @@ fn dispatch_api(req: http.Request, state: AppState) -> http.Response needs { sql
     if rel == "session" {
         if method is .Get { return session_get(req, state)? }
         if method is .Post { return login_post(req, state)? }
-        if method is .Delete { return logout_delete(req, state)? }
+        if method is .Delete {
+            if authenticate(req, state) is .Some(ctx) {
+                if ctx.is_owner() {
+                    let settings: Settings = load_settings()?
+                    if !csrf_ok(req, ctx, settings) {
+                        return api_error(403, "csrf_failed", "The request did not pass the CSRF or origin check.")
+                    }
+                }
+            }
+            return logout_delete(req, state)?
+        }
         return api_error(405, "method_not_allowed", "Method not allowed.")
     }
     if rel == "setup" {

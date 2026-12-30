@@ -63,6 +63,83 @@ test "destination url validation" {
     assert validate_destination_url("https://127.0.0.1/hook", "public", false) is .Some(_)
     assert validate_destination_url("https://127.0.0.1/hook", "private", false) is .None
 }
+test "api key required scopes protect api-keys routes" {
+    assert required_scope(.Get, "api-keys") == "keys"
+    assert required_scope(.Head, "api-keys") == "keys"
+    assert required_scope(.Post, "api-keys") == "keys"
+    assert required_scope(.Post, "api-keys/key_1/revoke") == "keys"
+    assert required_scope(.Get, "api-keys/key_1") == "keys"
+    assert required_scope(.Get, "endpoints") == "read"
+    assert required_scope(.Head, "events") == "read"
+    assert required_scope(.Get, "audit") == "read"
+    assert required_scope(.Post, "filters/preview") == "read"
+    assert required_scope(.Post, "session/password") == ""
+    assert required_scope(.Post, "setup") == ""
+    assert required_scope(.Post, "events/replay") == "replay"
+    assert required_scope(.Post, "events/evt_1/replay") == "replay"
+    assert required_scope(.Post, "deliveries/dlv_1/retry") == "replay"
+    assert required_scope(.Post, "dead-letters/delete") == "replay"
+    assert required_scope(.Post, "endpoints") == "manage"
+    assert required_scope(.Patch, "settings") == "manage"
+    assert required_scope(.Post, "routes") == "manage"
+}
+test "destination URL rejects alternate IP literals and unsafe IPv6" {
+    assert validate_destination_url("https://8.8.8.8/hook", "public", false) is .None
+    assert validate_destination_url("https://172.32.0.1/hook", "public", false) is .None
+    assert validate_destination_url("https://1password.com/hook", "public", false) is .None
+    assert validate_destination_url("https://deadbeef.example/hook", "public", false) is .None
+    assert validate_destination_url("https://123.example.com/hook", "public", false) is .None
+    assert validate_destination_url("https://10.0.0.5/x", "public", false) is .Some(_)
+    assert validate_destination_url("https://10.0.0.5/x", "private", false) is .None
+    assert validate_destination_url("https://127.0.0.1/x", "public", false) is .Some(_)
+    assert validate_destination_url("https://127.0.0.1/x", "private", false) is .None
+    assert validate_destination_url("https://192.168.1.1/x", "public", false) is .Some(_)
+    assert validate_destination_url("https://172.31.255.1/x", "public", false) is .Some(_)
+    assert validate_destination_url("https://172.16.0.1/x", "private", false) is .None
+    assert validate_destination_url("https://100.64.0.1/x", "public", false) is .Some(_)
+    assert validate_destination_url("https://[::ffff:127.0.0.1]/hook", "public", false) is .Some(_)
+    assert validate_destination_url("https://[::ffff:127.0.0.1]/hook", "private", false) is .None
+    assert validate_destination_url("https://[::ffff:10.0.0.1]/hook", "public", false) is .Some(_)
+    assert validate_destination_url("https://[::ffff:10.0.0.1]/hook", "private", false) is .None
+    assert validate_destination_url("https://[::ffff:8.8.8.8]/hook", "public", false) is .None
+    assert validate_destination_url("https://[::ffff:7f00:1]/hook", "public", false) is .Some(_)
+    assert validate_destination_url("https://[::1]/hook", "public", false) is .Some(_)
+    assert validate_destination_url("https://[::1]/hook", "private", false) is .None
+    assert validate_destination_url("https://[::1]:8080/hook", "private", false) is .None
+    assert validate_destination_url("https://[::1]:bad/hook", "private", false) is .Some(_)
+    assert validate_destination_url("https://[fe80::1]/hook", "private", false) is .Some(_)
+    assert validate_destination_url("https://[febf::1]/hook", "private", false) is .Some(_)
+    assert validate_destination_url("https://[ff02::1]/hook", "private", false) is .Some(_)
+    assert validate_destination_url("https://[fd00:ec2::254]/hook", "private", false) is .Some(_)
+    assert validate_destination_url("https://[2001:4860:4860::8888]/hook", "private", false) is .None
+    assert validate_destination_url("https://[2001:4860:4860::8888]/hook", "public", false) is .Some(_)
+    assert validate_destination_url("https://[not-ipv6]/hook", "private", false) is .Some(_)
+    assert validate_destination_url("https://[::ffff:999.1.1.1]/hook", "private", false) is .Some(_)
+    assert validate_destination_url("https://metadata.google.internal./hook", "private", false) is .Some(_)
+    assert validate_destination_url("https://localhost./hook", "public", false) is .Some(_)
+    assert validate_destination_url("https://localhost./hook", "private", false) is .None
+    let alt_bad: Vec<str> = [
+        "https://169.254.169.254/meta",
+        "http://169.254.169.254/meta",
+        "https://2852039166/meta",
+        "https://0xa9fea9fe/meta",
+        "https://0XA9FEA9FE/meta",
+        "https://0x7f000001/meta",
+        "https://0177.0.0.1/hook",
+        "https://0177.0000.0000.0001/hook",
+        "https://127.1/hook",
+        "https://10.1/hook",
+        "https://999.1.1.1/hook",
+        "https://1.2.3/hook",
+        "https://[::ffff:169.254.169.254]/meta",
+        "http://[::ffff:169.254.169.254]/meta",
+        "https://[::ffff:a9fe:a9fe]/meta",
+        "https://[::FFFF:A9FE:A9FE]/meta",
+    ]
+    for url in alt_bad {
+        assert validate_destination_url(url, "private", true) is .Some(_)
+    }
+}
 
 test "migrations and settings roundtrip" {
     provide { std.sys.Clock.Live, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: MIGRATIONS }) } {
@@ -80,6 +157,139 @@ test "migrations and settings roundtrip" {
     }
 }
 
+test "v1 database upgrades to full migrations preserving populated data" {
+    provide { std.sys.Clock.Live, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: [] }) } {
+        let v1_only: Vec<sql.Migration> = [
+            sql.Migration { version: 1, name: "initial", up: SCHEMA_V1 },
+        ]
+        let applied_v1: u64 = sql.migrate(v1_only)?
+        assert applied_v1 == 1
+        let pre_version: i64 = sql.scalar<i64>("SELECT max(version) FROM schema_migrations", [])?
+        assert pre_version == 1
+        let pre_indexes: i64 = sql.scalar<i64>(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN ('idx_events_type_received', 'idx_events_endpoint_type_received', 'idx_audit_action_at', 'idx_audit_resource_at')",
+            [],
+        )?
+        assert pre_indexes == 0
+
+        let t0: i64 = 1_700_000_000_000
+        let body: Vec<u8> = std.bytes.of_str("{\"legacy\":true}")
+        let body_len: i64 = body.len().to_i64()
+        let _ = sql.exec(
+            "INSERT INTO endpoints(id, name, slug, verification_preset, reject_invalid, replay_tolerance_s, created_at_ms, updated_at_ms) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                sql.text("ep_v1"),
+                sql.text("Legacy endpoint"),
+                sql.text("legacy-slug"),
+                sql.text("posthook"),
+                sql.bool(true),
+                sql.int(300),
+                sql.int(t0),
+                sql.int(t0),
+            ],
+        )?
+        let _ = sql.exec(
+            "INSERT INTO events(id, endpoint_id, received_at_ms, method, path, headers_json, signature_state, signature_preset, event_type, external_id, idempotency_kind, idempotency_key, body_sha256, body_size, expires_at_ms) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                sql.text("ev_v1"),
+                sql.text("ep_v1"),
+                sql.int(t0),
+                sql.text("POST"),
+                sql.text("/legacy-slug"),
+                sql.text("[[\"Content-Type\",\"application/json\"]]"),
+                sql.text("verified"),
+                sql.text("posthook"),
+                sql.text("push"),
+                sql.text("deliv-1"),
+                sql.text("provider"),
+                sql.text("deliv-1"),
+                sql.text("legacy-sha"),
+                sql.int(body_len),
+                sql.int(t0 + 86_400_000),
+            ],
+        )?
+        let _ = sql.exec(
+            "INSERT INTO event_bodies(event_id, body) VALUES(?, ?)",
+            [sql.text("ev_v1"), sql.bytes(body.view_of())],
+        )?
+        let _ = sql.exec(
+            "INSERT INTO deliveries(id, event_id, route_id, destination_id, origin, status, attempts_total, automatic_attempts_used, max_attempts, manual_due, claim_epoch, last_http_status, delivered_at_ms, created_at_ms, updated_at_ms) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                sql.text("dlv_v1"),
+                sql.text("ev_v1"),
+                sql.text("rt_v1"),
+                sql.text("dst_v1"),
+                sql.text("event"),
+                sql.text("delivered"),
+                sql.int(1),
+                sql.int(1),
+                sql.int(5),
+                sql.bool(false),
+                sql.int(1),
+                sql.int(200),
+                sql.int(t0),
+                sql.int(t0),
+                sql.int(t0),
+            ],
+        )?
+        let _ = sql.exec(
+            "INSERT INTO audit_log(at_ms, actor_type, actor_id, action, resource_type, resource_id, metadata_json) VALUES(?, ?, ?, ?, ?, ?, ?)",
+            [sql.int(t0 - 1000), sql.text("owner"), sql.text("usr_v1"), sql.text("endpoint.create"), sql.text("endpoint"), sql.text("ep_v1"), sql.text("{}")],
+        )?
+        let _ = sql.exec(
+            "INSERT INTO audit_log(at_ms, actor_type, actor_id, action, resource_type, resource_id, metadata_json) VALUES(?, ?, ?, ?, ?, ?, ?)",
+            [sql.int(t0 - 500), sql.text("owner"), sql.text("usr_v1"), sql.text("endpoint.rotate_url"), sql.text("endpoint"), sql.text("ep_v1"), sql.text("{}")],
+        )?
+        put_setting("base_url", "https://legacy.example.com", t0)?
+
+        let applied_v2: u64 = sql.migrate(MIGRATIONS)?
+        assert applied_v2 == 1
+        let schema_version: i64 = sql.scalar<i64>("SELECT max(version) FROM schema_migrations", [])?
+        assert schema_version == 2
+        let migration_count: i64 = sql.scalar<i64>("SELECT count(*) FROM schema_migrations", [])?
+        assert migration_count == 2
+        let v2_indexes: i64 = sql.scalar<i64>(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN ('idx_events_type_received', 'idx_events_endpoint_type_received', 'idx_audit_action_at', 'idx_audit_resource_at')",
+            [],
+        )?
+        assert v2_indexes == 4
+
+        let ep_name: str = sql.scalar<str>("SELECT name FROM endpoints WHERE id = ?", [sql.text("ep_v1")])?
+        assert ep_name == "Legacy endpoint"
+        let ev_hits: i64 = sql.scalar<i64>(
+            "SELECT count(*) FROM events WHERE id = ? AND endpoint_id = ? AND event_type = ?",
+            [sql.text("ev_v1"), sql.text("ep_v1"), sql.text("push")],
+        )?
+        assert ev_hits == 1
+        let body_text: str = std.bytes.to_str(event_body("ev_v1")?.view_of())?
+        assert body_text == "{\"legacy\":true}"
+        let dlv_status: str = sql.scalar<str>("SELECT status FROM deliveries WHERE id = ? AND event_id = ?", [sql.text("dlv_v1"), sql.text("ev_v1")])?
+        assert dlv_status == "delivered"
+        let audit_legacy: i64 = sql.scalar<i64>("SELECT count(*) FROM audit_log", [])?
+        assert audit_legacy == 2
+        let audit_filtered: i64 = sql.scalar<i64>(
+            "SELECT count(*) FROM audit_log WHERE action = ? AND resource_type = ? AND resource_id = ? AND at_ms >= ? AND at_ms <= ?",
+            [sql.text("endpoint.rotate_url"), sql.text("endpoint"), sql.text("ep_v1"), sql.int(t0 - 500), sql.int(t0 - 500)],
+        )?
+        assert audit_filtered == 1
+        audit("owner", "usr_v1", "api_key.create", "api_key", "key_v1", "{}")?
+        let audit_new: i64 = sql.scalar<i64>("SELECT count(*) FROM audit_log WHERE action = ? AND resource_id = ?", [sql.text("api_key.create"), sql.text("key_v1")])?
+        assert audit_new == 1
+        let type_filter_hits: i64 = sql.scalar<i64>(
+            "SELECT count(*) FROM events WHERE event_type = ? AND received_at_ms >= ? AND received_at_ms <= ?",
+            [sql.text("push"), sql.int(t0), sql.int(t0)],
+        )?
+        assert type_filter_hits == 1
+        let search_pattern: str = like_escape_pattern("legacy")
+        let body_search_hits: i64 = sql.scalar<i64>(
+            "SELECT count(*) FROM events e WHERE EXISTS (SELECT 1 FROM event_bodies b WHERE b.event_id = e.id AND CAST(b.body AS TEXT) LIKE ? ESCAPE '!')",
+            [sql.text(search_pattern)],
+        )?
+        assert body_search_hits == 1
+        let s: Settings = load_settings()?
+        assert s.base_url == "https://legacy.example.com"
+    }
+}
 test "custom slug validation and random UUIDv7 ingress slugs" {
     provide { std.sys.Random.Live, std.sys.Clock.Live, std.Log.Null, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: MIGRATIONS }) } {
         let generated: str = new_uuid_v7()?

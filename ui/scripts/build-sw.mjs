@@ -17,7 +17,7 @@ async function walk(dir, base = '') {
 	return out;
 }
 
-const immutable = (await walk(new URL('_app/immutable/', buildDir)))
+const immutable = (await walk(new URL('_app/immutable/', buildDir), '_app/immutable'))
 	.filter((p) => !p.endsWith('.map'))
 	.sort();
 const shell = [

@@ -78,6 +78,31 @@ if ! [[ "$POSTHOOK_PORT" =~ ^[0-9]+$ ]] || [ "$POSTHOOK_PORT" -lt 1 ] || [ "$POS
 	exit 2
 fi
 
+USE_SYSTEMD=0
+case "$INSTALL_SYSTEMD" in
+	1|true|yes)
+		if [ "$(id -u)" -ne 0 ]; then
+			echo "--systemd requires root; rerun with sudo or use --no-systemd." >&2
+			exit 1
+		fi
+		command -v systemctl >/dev/null 2>&1 || { echo "systemctl is not available." >&2; exit 1; }
+		[ -d /run/systemd/system ] || { echo "systemd is not running on this host." >&2; exit 1; }
+		USE_SYSTEMD=1
+		;;
+	auto)
+		if [ "$(id -u)" -eq 0 ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+			USE_SYSTEMD=1
+		fi
+		;;
+	0|false|no) ;;
+	*) echo "Invalid INSTALL_SYSTEMD=$INSTALL_SYSTEMD" >&2; exit 2 ;;
+esac
+
+case "$PH_BIN" in
+	""|/*) ;;
+	*) PH_BIN="$PWD/$PH_BIN" ;;
+esac
+
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
@@ -121,26 +146,9 @@ POSTHOOK_BASE_URL=${POSTHOOK_BASE_URL}
 EOF
 	chmod 600 "$ENV_FILE"
 fi
-
-USE_SYSTEMD=0
-case "$INSTALL_SYSTEMD" in
-	1|true|yes)
-		if [ "$(id -u)" -ne 0 ]; then
-			echo "--systemd requires root; rerun with sudo or use --no-systemd." >&2
-			exit 1
-		fi
-		command -v systemctl >/dev/null 2>&1 || { echo "systemctl is not available." >&2; exit 1; }
-		[ -d /run/systemd/system ] || { echo "systemd is not running on this host." >&2; exit 1; }
-		USE_SYSTEMD=1
-		;;
-	auto)
-		if [ "$(id -u)" -eq 0 ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-			USE_SYSTEMD=1
-		fi
-		;;
-	0|false|no) ;;
-	*) echo "Invalid INSTALL_SYSTEMD=$INSTALL_SYSTEMD" >&2; exit 2 ;;
-esac
+if [ "$USE_SYSTEMD" = "0" ]; then
+	chmod 600 "$ENV_FILE"
+fi
 
 if [ "$USE_SYSTEMD" = "1" ]; then
 	if [ -z "$SERVICE_USER" ]; then

@@ -41,8 +41,41 @@ jobs:
       - name: Test
         run: blood test
 
+  integration:
+    name: API E2E, CLI, security, backup, install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache Blood toolchain
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.blood
+            ~/.cache/blood
+          key: blood-0.0.25-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('package.lock') }}
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Verify toolchain and fetch packages
+        run: |
+          blood --version
+          blood pkg fetch
+      - name: Build API/CLI binary
+        run: blood build posthook.main -o "$RUNNER_TEMP/ph-api"
+      - name: Backend HTTP API end-to-end
+        run: python3 scripts/backend-e2e.py "$RUNNER_TEMP/ph-api" 18810
+      - name: CLI end-to-end
+        run: ./scripts/cli-e2e.sh "$RUNNER_TEMP/ph-api"
+      - name: Security end-to-end
+        run: python3 scripts/security-e2e.py "$RUNNER_TEMP/ph-api"
+      - name: Backup and restore tests
+        run: ./scripts/test-backup.sh "$RUNNER_TEMP/ph-api"
+      - name: Install and systemd unit tests
+        run: ./scripts/test-install.sh "$RUNNER_TEMP/ph-api"
+
   ui-and-smoke:
-    name: Console, embedded binary, smoke test
+    name: Console, E2E, embedded binary, smoke test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -66,6 +99,11 @@ jobs:
           node-version: '26'
           cache: npm
           cache-dependency-path: ui/package-lock.json
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('ui/package-lock.json') }}
       - name: Install console dependencies
         working-directory: ui
         run: npm ci --no-audit --no-fund
@@ -81,7 +119,15 @@ jobs:
       - name: Build console
         working-directory: ui
         run: npm run build
+      - name: Install Playwright browsers
+        working-directory: ui
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: Build self-contained binary
         run: ./scripts/build.sh --skip-ui -o "$RUNNER_TEMP/ph"
       - name: Smoke test embedded binary
         run: ./scripts/smoke.sh "$RUNNER_TEMP/ph" 18787
+      - name: Console E2E and accessibility
+        working-directory: ui
+        env:
+          POSTHOOK_BIN: ${{ runner.temp }}/ph
+        run: npm run test:e2e

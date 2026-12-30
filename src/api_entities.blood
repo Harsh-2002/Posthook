@@ -63,6 +63,7 @@ fn valid_header_name_str(h: str) -> bool {
 pub fn settings_patch(req: http.Request, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
     let p: SettingsPatch = std.json.decode_bytes<SettingsPatch>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected a JSON settings object.") }
     let now: i64 = now_ms()
+    let new_base_url: Option<str> = .None
     if p.base_url is .Some(v) {
         let lower: str = std.text.lower(v)
         if !lower.starts_with("http://") && !lower.starts_with("https://") {
@@ -71,95 +72,122 @@ pub fn settings_patch(req: http.Request, ctx: AuthCtx) -> http.Response needs { 
         if v.contains("?") || v.contains("#") {
             return api_error(400, "invalid_base_url", "Base URL must not include a query or fragment.")
         }
-        put_setting("base_url", v.trim().clone(), now)?
+        new_base_url = .Some(v.trim().clone())
     }
+    let new_event_retention: Option<i64> = .None
     if p.event_retention_days is .Some(v) {
         if v < 1 || v > 365 {
             return api_error(400, "invalid_setting", "Event retention must be 1–365 days.")
         }
-        put_setting("event_retention_days", "$v", now)?
+        new_event_retention = .Some(v)
     }
+    let new_dead_retention: Option<i64> = .None
     if p.dead_letter_retention_days is .Some(v) {
         if v < 1 || v > 365 {
             return api_error(400, "invalid_setting", "Dead-letter retention must be 1–365 days.")
         }
-        put_setting("dead_letter_retention_days", "$v", now)?
+        new_dead_retention = .Some(v)
     }
+    let new_max_payload: Option<i64> = .None
     if p.max_payload_bytes is .Some(v) {
         if v < 16_384 || v > 10_485_760 {
             return api_error(400, "invalid_setting", "Max payload must be 16 KiB–10 MiB.")
         }
-        put_setting("max_payload_bytes", "$v", now)?
+        new_max_payload = .Some(v)
     }
+    let new_rate_limit: Option<i64> = .None
     if p.ingress_rate_limit_rpm is .Some(v) {
         if v < 0 {
             return api_error(400, "invalid_setting", "Rate limit cannot be negative.")
         }
-        put_setting("ingress_rate_limit_rpm", "$v", now)?
+        new_rate_limit = .Some(v)
     }
+    let new_request_timeout: Option<i64> = .None
     if p.request_timeout_ms is .Some(v) {
         if v < 1000 || v > 60_000 {
             return api_error(400, "invalid_setting", "Request timeout must be 1–60 s.")
         }
-        put_setting("request_timeout_ms", "$v", now)?
+        new_request_timeout = .Some(v)
     }
+    let new_max_attempts: Option<i64> = .None
     if p.max_attempts is .Some(v) {
         if v < 1 || v > 12 {
             return api_error(400, "invalid_setting", "Max attempts must be 1–12.")
         }
-        put_setting("max_attempts", "$v", now)?
+        new_max_attempts = .Some(v)
     }
+    let new_base_delay: Option<i64> = .None
     if p.base_delay_ms is .Some(v) {
         if v < 1000 || v > 300_000 {
             return api_error(400, "invalid_setting", "Base delay must be 1–300 s.")
         }
-        put_setting("base_delay_ms", "$v", now)?
+        new_base_delay = .Some(v)
     }
+    let new_max_delay: Option<i64> = .None
     if p.max_delay_ms is .Some(v) {
         if v < 30_000 || v > 86_400_000 {
             return api_error(400, "invalid_setting", "Max delay must be 30 s–24 h.")
         }
-        put_setting("max_delay_ms", "$v", now)?
+        new_max_delay = .Some(v)
     }
-    if p.honor_retry_after is .Some(v) {
-        put_setting("honor_retry_after", if v { "true" } else { "false" }, now)?
-    }
+    let new_concurrent: Option<i64> = .None
     if p.concurrent_deliveries is .Some(v) {
         if v < 1 || v > 128 {
             return api_error(400, "invalid_setting", "Concurrent deliveries must be 1–128.")
         }
-        put_setting("concurrent_deliveries", "$v", now)?
+        new_concurrent = .Some(v)
     }
+    let new_signature_header: Option<str> = .None
+    if p.signature_header is .Some(v) {
+        if !valid_header_name_str(v) {
+            return api_error(400, "invalid_setting", "Signature header must be a valid header name.")
+        }
+        new_signature_header = .Some(v.trim().clone())
+    }
+    let new_timestamp_header: Option<str> = .None
+    if p.timestamp_header is .Some(v) {
+        if !valid_header_name_str(v) {
+            return api_error(400, "invalid_setting", "Timestamp header must be a valid header name.")
+        }
+        new_timestamp_header = .Some(v.trim().clone())
+    }
+    let new_signature_tolerance: Option<i64> = .None
+    if p.signature_tolerance_s is .Some(v) {
+        if v < 30 || v > 3600 {
+            return api_error(400, "invalid_setting", "Signature tolerance must be 30–3600 s.")
+        }
+        new_signature_tolerance = .Some(v)
+    }
+    let new_rotation_grace: Option<i64> = .None
+    if p.rotation_grace_minutes is .Some(v) {
+        if v < 0 || v > 1440 {
+            return api_error(400, "invalid_setting", "Rotation grace must be 0–1440 min.")
+        }
+        new_rotation_grace = .Some(v)
+    }
+    if new_base_url is .Some(v) { put_setting("base_url", v, now)? }
+    if new_event_retention is .Some(v) { put_setting("event_retention_days", "$v", now)? }
+    if new_dead_retention is .Some(v) { put_setting("dead_letter_retention_days", "$v", now)? }
+    if new_max_payload is .Some(v) { put_setting("max_payload_bytes", "$v", now)? }
+    if new_rate_limit is .Some(v) { put_setting("ingress_rate_limit_rpm", "$v", now)? }
+    if new_request_timeout is .Some(v) { put_setting("request_timeout_ms", "$v", now)? }
+    if new_max_attempts is .Some(v) { put_setting("max_attempts", "$v", now)? }
+    if new_base_delay is .Some(v) { put_setting("base_delay_ms", "$v", now)? }
+    if new_max_delay is .Some(v) { put_setting("max_delay_ms", "$v", now)? }
+    if p.honor_retry_after is .Some(v) {
+        put_setting("honor_retry_after", if v { "true" } else { "false" }, now)?
+    }
+    if new_concurrent is .Some(v) { put_setting("concurrent_deliveries", "$v", now)? }
     if p.allow_http_destinations is .Some(v) {
         put_setting("allow_http_destinations", if v { "true" } else { "false" }, now)?
     }
     if p.require_signing_secret is .Some(v) {
         put_setting("require_signing_secret", if v { "true" } else { "false" }, now)?
     }
-    if p.signature_header is .Some(v) {
-        if !valid_header_name_str(v) {
-            return api_error(400, "invalid_setting", "Signature header must be a valid header name.")
-        }
-        put_setting("signature_header", v.trim().clone(), now)?
-    }
-    if p.timestamp_header is .Some(v) {
-        if !valid_header_name_str(v) {
-            return api_error(400, "invalid_setting", "Timestamp header must be a valid header name.")
-        }
-        put_setting("timestamp_header", v.trim().clone(), now)?
-    }
-    if p.signature_tolerance_s is .Some(v) {
-        if v < 30 || v > 3600 {
-            return api_error(400, "invalid_setting", "Signature tolerance must be 30–3600 s.")
-        }
-        put_setting("signature_tolerance_s", "$v", now)?
-    }
-    if p.rotation_grace_minutes is .Some(v) {
-        if v < 0 || v > 1440 {
-            return api_error(400, "invalid_setting", "Rotation grace must be 0–1440 min.")
-        }
-        put_setting("rotation_grace_minutes", "$v", now)?
-    }
+    if new_signature_header is .Some(v) { put_setting("signature_header", v, now)? }
+    if new_timestamp_header is .Some(v) { put_setting("timestamp_header", v, now)? }
+    if new_signature_tolerance is .Some(v) { put_setting("signature_tolerance_s", "$v", now)? }
+    if new_rotation_grace is .Some(v) { put_setting("rotation_grace_minutes", "$v", now)? }
     let s: Settings = load_settings()?
     audit_best_effort(actor_type_of(ctx), ctx.actor_id, "settings.update", "settings", "", "{}")
     api_ok(200, s)
@@ -365,7 +393,7 @@ pub fn endpoints_patch(req: http.Request, ctx: AuthCtx, id: str) -> http.Respons
 }
 
 pub fn endpoints_delete(_req: http.Request, ctx: AuthCtx, id: str) -> http.Response needs { sql.Db, std.sys.Clock, std.Log } fails { sql.Error } {
-    let _ = endpoint_by_id(id.clone())? else { return api_error(404, "not_found", "Endpoint not found.") }
+    let .Some(_row) = endpoint_by_id(id.clone())? else { return api_error(404, "not_found", "Endpoint not found.") }
     sql.tx_write(|mut tx: sql.Tx| -> () {
         let _ = tx.exec(sql"DELETE FROM attempts WHERE delivery_id IN (SELECT d.id FROM deliveries d WHERE d.event_id IN (SELECT ev.id FROM events ev WHERE ev.endpoint_id = ${id}) OR d.route_id IN (SELECT r.id FROM routes r WHERE r.endpoint_id = ${id}))")?
         let _ = tx.exec(sql"DELETE FROM deliveries WHERE event_id IN (SELECT ev.id FROM events ev WHERE ev.endpoint_id = ${id}) OR route_id IN (SELECT r.id FROM routes r WHERE r.endpoint_id = ${id})")?
@@ -480,15 +508,23 @@ pub fn api_keys_list() -> http.Response needs { sql.Db } fails { sql.Error } {
     api_ok(200, ApiKeyList { data: views })
 }
 
-fn normalize_scopes(preset: Option<str>, scopes: Option<Vec<str>>) -> Vec<str> {
+fn normalize_scopes(preset: Option<str>, scopes: Option<Vec<str>>) -> Result<Vec<str>, str> {
     let out: Vec<str> = []
     if scopes is .Some(xs) {
+        let unknown: bool = false
         for s in xs {
-            if (s == "read" || s == "replay" || s == "manage" || s == "keys") && !out.contains(s) {
-                out.push(s.clone())
+            if s == "read" || s == "replay" || s == "manage" || s == "keys" {
+                if !out.contains(s) {
+                    out.push(s.clone())
+                }
+            } else {
+                unknown = true
             }
         }
-        return out
+        if unknown && out.len() > 0 {
+            return .Err("invalid_scope")
+        }
+        return .Ok(out)
     }
     let p: str = preset ?? "operator"
     if p == "read" || p == "read-only" {
@@ -502,14 +538,17 @@ fn normalize_scopes(preset: Option<str>, scopes: Option<Vec<str>>) -> Vec<str> {
         out.push("read")
         out.push("replay")
     }
-    out
+    .Ok(out)
 }
 
 pub fn api_keys_create(req: http.Request, ctx: AuthCtx) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random, std.Log } fails { sql.Error } {
     let body: ApiKeyCreateReq = std.json.decode_bytes<ApiKeyCreateReq>(req.body_bytes()) catch { std.json.Bad { .. } => return api_error(400, "bad_request", "Expected JSON with a name.") }
     let name: str = body.name.trim().clone()
     if name.len() < 1 || name.len() > 80 { return api_error(400, "invalid_name", "Name must be 1–80 characters.") }
-    let scopes: Vec<str> = normalize_scopes(body.preset, body.scopes)
+    let scopes: Vec<str> = match normalize_scopes(body.preset, body.scopes) {
+        .Ok(v) => v,
+        .Err(_) => return api_error(400, "invalid_scope", "API key scopes must be read, replay, manage, or keys."),
+    }
     if scopes.len() == 0 { return api_error(400, "invalid_scopes", "Choose at least one scope.") }
     let parts: ApiKeyParts = new_api_key_parts() catch { std.os.Errno { .. } => return api_error(500, "random_failed", "Could not create API key.") }
     let now: i64 = now_ms()
